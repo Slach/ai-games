@@ -535,6 +535,7 @@ async def push_game_over(
     alive_players: list[int],
     available_games: list[dict],
     language: str,
+    turn: int = 0,
 ) -> bool:
     """Push the game-over finale to all alive players.
 
@@ -554,6 +555,7 @@ async def push_game_over(
         "alive_players": alive_players,
         "available_games": available_games,
         "language": language,
+        "turn": turn,
     }
     if finale_image_url:
         payload["finale_image_url"] = finale_image_url

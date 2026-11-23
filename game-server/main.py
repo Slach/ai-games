@@ -4329,6 +4329,7 @@ async def _analyze_turn_outcome(
                         alive_players=outcome_recipients,
                         available_games=available_games,
                         language=language,
+                        turn=turn,
                     )
                     logger.info(f"[GAME_OVER] Finale delivered to {len(outcome_recipients)} players: {outcome_type}")
 

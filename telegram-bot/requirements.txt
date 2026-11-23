@@ -2,7 +2,8 @@
 # Compatible with Python 3.10+
 
 # Telegram bot framework with FSM support
-aiogram
+# 3.34.0 = Bot API 10.5 (Nov 22, 2026): HTML widgets, setMySettings
+aiogram==3.34.0
 
 # Async HTTP client for API calls
 aiohttp

@@ -503,6 +503,60 @@ class SendLongMessageReplyMarkupTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(m["reply_markup"] is None for m in bot.messages))
 
 
+class DeliverGameOverTests(unittest.IsolatedAsyncioTestCase):
+    """The finale push carries the game's last turn in the payload so the
+    "finale" verdict keyboard can address its feedback rows (regression:
+    the keyboard call referenced an undefined `turn` and the whole
+    image+text delivery crashed for every alive player)."""
+
+    def _payload(self, **overrides) -> dict:
+        payload = {
+            "game_id": GAME_ID,
+            "language": LANGUAGE_EN,
+            "finale_narrative": "The ship made it home.",
+            "finale_image_url": "http://fake/finale.png",
+            "outcome_type": "victory",
+            "alive_players": [PLAYER_ID],
+            "available_games": [],
+            "turn": 9,
+        }
+        payload.update(overrides)
+        return payload
+
+    async def _deliver(self, payload: dict) -> _FakeBot:
+        bot = _FakeBot()
+        with mock.patch.object(push_server, "_download_image", return_value=b"FINALE"), \
+             mock.patch.object(push_server, "FEEDBACK_IDS", {PLAYER_ID}):
+            ok = await push_server._deliver_game_over(
+                payload, bot, current_player_id=PLAYER_ID, last_sent={}, mark_fn=None,
+            )
+        self.assertTrue(ok)
+        return bot
+
+    async def test_finale_photo_carries_turn_in_feedback_keyboard(self):
+        bot = await self._deliver(self._payload())
+        self.assertEqual(len(bot.photos), 1)
+        kb = bot.photos[0]["reply_markup"]
+        self.assertIsInstance(kb, InlineKeyboardMarkup)
+        buttons = [b.callback_data for b in kb.inline_keyboard[0]]
+        self.assertEqual(
+            buttons,
+            [f"gmfb:v:{GAME_ID}:9:finale:up", f"gmfb:v:{GAME_ID}:9:finale:down", f"gmfb:v:{GAME_ID}:9:finale:meh"],
+        )
+        # Narrative follows the photo, continuation keyboard closes the flow
+        texts = [m["text"] for m in bot.messages]
+        self.assertTrue(any("The ship made it home." in t for t in texts))
+
+    async def test_payload_without_turn_still_delivers(self):
+        # Old payloads (pre-turn) must not crash: turn_label falls back to 0
+        payload = self._payload()
+        payload.pop("turn")
+        bot = await self._deliver(payload)
+        self.assertEqual(len(bot.photos), 1)
+        kb = bot.photos[0]["reply_markup"]
+        self.assertEqual(kb.inline_keyboard[0][0].callback_data, f"gmfb:v:{GAME_ID}:0:finale:up")
+
+
 if __name__ == "__main__":
 
     unittest.main()

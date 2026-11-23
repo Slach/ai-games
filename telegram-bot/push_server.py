@@ -1433,6 +1433,7 @@ async def _deliver_game_over(
     outcome_type = payload.get("outcome_type", "defeat")
     alive_players = payload.get("alive_players", [])
     available_games = payload.get("available_games", [])
+    turn = payload.get("turn")
 
     if not alive_players:
         return True
