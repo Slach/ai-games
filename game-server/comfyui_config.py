@@ -164,6 +164,17 @@ MODELS: dict[str, ModelConfig] = {
         label="MOSS-Image SFT NVFP4 (BennyDaBall GPTQ, same 25-step template)",
         builder="moss_image_nvfp4",
     ),
+    # ── Ming-Image 0.2 Design: inclusionAI (Ant Group) 6B DiT, MIT ──────────
+    # Design-specialized t2i (UI screens, infographics, posters, text-heavy
+    # layouts — real text rendering), RGBA output with true alpha. Ling-Mini
+    # 2.0 text encoder (CLIPLoader type=qwen_image), own VAE. Official
+    # template: 12 steps, euler/simple, no CFG, ModelSamplingFlux 1.15/0.5,
+    # plain EmptyLatentImage, 2048x2048 default. Needs ComfyUI >= 0.45.
+    # #1 open-weight on the Artificial Analysis T2I leaderboard (Nov 2026).
+    "ming_image_0_2_int8": ModelConfig(
+        label="Ming-Image 0.2 Design int8_convrot (12 steps, no CFG, Ling-Mini 2.0)",
+        builder="ming_image_0_2",
+    ),
 }
 
 # Global default for txt2img (and img2img). Override via COMFYUI_TXT2IMG_MODEL.

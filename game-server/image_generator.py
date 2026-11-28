@@ -56,6 +56,15 @@ The txt2img model is selected per ``kind`` via :mod:`comfyui_config`
     quality, ..."), EmptyFlux2LatentImage. int8 is the accuracy pick
     (LPIPS vs bf16 0.094), nvfp4 the speed/VRAM one (0.143, Blackwell).
 
+  ming_image_0_2_int8 (inclusionAI Ming-Image 0.2 Design 6B DiT, MIT):
+    UNET: ming_image_0.2_design_int8_convrot.safetensors
+    CLIP: ming_image_0.2_ling_mini_2.0_w4a8.safetensors (CLIPLoader, type=qwen_image)
+    VAE:  ming_image_vae_bf16.safetensors
+    Design-specialized t2i (UI screens, posters, text-heavy layouts), RGBA
+    output. Official template: 12 steps euler/simple, no CFG, ModelSamplingFlux
+    1.15/0.5, plain EmptyLatentImage. Template's qwen3.8-27B prompt upsampler
+    is dropped — our prompts come pre-written from the game LLM.
+
 img2img (``_build_img2img_workflow``) and Qwen-Image-Edit
 (``_build_qwen_edit_workflow``) have their own fixed model combinations
 and are not routed through ``comfyui_config``.
@@ -2037,6 +2046,103 @@ def _build_moss_image_nvfp4_workflow(
     return wf
 
 
+def _build_ming_image_workflow(
+    prompt: str,
+    width: int,
+    height: int,
+    seed: int,
+    filename_prefix: str,
+) -> dict[str, Any]:
+    """Build a Ming-Image 0.2 Design text-to-image workflow (int8_convrot).
+
+    Follows the official ComfyUI template (image_ming_image_01_design_t2i,
+    which defaults to the 0.2 Design model): 6B DiT tuned for design work
+    (UI screens, infographics, posters, text-heavy layouts), RGBA output.
+    The template's qwen3.8-27B TextGenerate prompt upsampler is dropped —
+    our prompts are already detailed English captions.
+
+    Model combination:
+      UNET: ming_image_0.2_design_int8_convrot.safetensors (``UNETLoader``)
+      CLIP: ming_image_0.2_ling_mini_2.0_w4a8.safetensors
+            (``CLIPLoader``, type=qwen_image)
+      VAE:  ming_image_vae_bf16.safetensors
+      Sampler: 12 steps, cfg 1.0, euler/simple; ModelSamplingFlux 1.15/0.5
+    """
+    if seed == 0:
+        seed = secrets.randbelow(2**63 + 1)
+
+    return {
+        # int8_convrot UNET (Comfy-Org repack, safetensors)
+        "10": {
+            "class_type": "UNETLoader",
+            "inputs": {
+                "unet_name": "ming_image_0.2_design_int8_convrot.safetensors",
+                "weight_dtype": "default",
+            },
+        },
+        # Ling-Mini 2.0 text encoder (w4a8) — loads via the qwen_image type
+        "30": {
+            "class_type": "CLIPLoader",
+            "inputs": {
+                "clip_name": "ming_image_0.2_ling_mini_2.0_w4a8.safetensors",
+                "type": "qwen_image",
+            },
+        },
+        # Ming VAE (RGBA output)
+        "29": {
+            "class_type": "VAELoader",
+            "inputs": {"vae_name": "ming_image_vae_bf16.safetensors"},
+        },
+        # Encode prompt — cfg 1.0, so no negative pass
+        "27": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {"text": prompt, "clip": ["30", 0]},
+        },
+        # Plain empty latent — official template (EmptyLatentImage, not Flux2/Qwen)
+        "13": {
+            "class_type": "EmptyLatentImage",
+            "inputs": {"width": width, "height": height, "batch_size": 1},
+        },
+        # ModelSamplingFlux — official template: max_shift 1.15, base_shift 0.5
+        "11": {
+            "class_type": "ModelSamplingFlux",
+            "inputs": {
+                "model": ["10", 0],
+                "max_shift": 1.15,
+                "base_shift": 0.5,
+                "width": width,
+                "height": height,
+            },
+        },
+        # KSampler — official template: 12 steps, no CFG, euler/simple
+        "3": {
+            "class_type": "KSampler",
+            "inputs": {
+                "seed": seed,
+                "steps": 12,
+                "cfg": 1.0,
+                "sampler_name": "euler",
+                "scheduler": "simple",
+                "denoise": 1.0,
+                "model": ["11", 0],
+                "positive": ["27", 0],
+                "negative": ["27", 0],
+                "latent_image": ["13", 0],
+            },
+        },
+        # Decode latent to image
+        "8": {
+            "class_type": "VAEDecode",
+            "inputs": {"samples": ["3", 0], "vae": ["29", 0]},
+        },
+        # Save image
+        "9": {
+            "class_type": "SaveImage",
+            "inputs": {"filename_prefix": filename_prefix, "images": ["8", 0]},
+        },
+    }
+
+
 # Registry mapping comfyui_config.ModelConfig.builder -> workflow builder fn.
 # Each builder has the signature (prompt, width, height, seed, filename_prefix)
 # and returns a ComfyUI API workflow dict.
@@ -2055,6 +2161,7 @@ _TXT2IMG_BUILDERS = {
     "minimax_h3_nvfp4": _build_minimax_h3_nvfp4_workflow,
     "moss_image": _build_moss_image_workflow,
     "moss_image_nvfp4": _build_moss_image_nvfp4_workflow,
+    "ming_image_0_2": _build_ming_image_workflow,
 }
 
 def _build_p_h3_edit_workflow(

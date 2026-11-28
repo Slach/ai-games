@@ -1,0 +1,149 @@
+{
+  "ming_image_0_2_int8": {
+    "label": "Ming-Image 0.2 Design int8_convrot (12 steps, no CFG, Ling-Mini 2.0)",
+    "avg_score": 8.31,
+    "avg_seconds": 19.8,
+    "rows": [
+      {
+        "prompt": "bg_bridge",
+        "score": 9.5,
+        "seconds": 16.1,
+        "feedback": "Excellent cinematic composition and lighting that perfectly captures the requested empty, cool-toned sci-fi bridge atmosphere."
+      },
+      {
+        "prompt": "bg_planet",
+        "score": 9.5,
+        "seconds": 22.1,
+        "feedback": "Excellent cinematic composition that perfectly captures the alien atmosphere, glowing crystals, and twin moons without any visible artifacts."
+      },
+      {
+        "prompt": "avatar_human",
+        "score": 9.5,
+        "seconds": 20.1,
+        "feedback": "Flawless cinematic portrait with perfect prompt adherence, realistic anatomy, and high-quality lighting."
+      },
+      {
+        "prompt": "avatar_nonhumanoid",
+        "score": 4.5,
+        "seconds": 20.1,
+        "feedback": "The image fails the prompt's explicit negative constraints by depicting a humanoid figure with distinct limbs and a face-like head, rather than a limbless, face"
+      },
+      {
+        "prompt": "bridge_crew",
+        "score": 8.5,
+        "seconds": 20.1,
+        "feedback": "Excellent prompt adherence with all five distinct crew members present and correctly positioned, though the insectoid navigator is standing rather than seated a"
+      },
+      {
+        "prompt": "exterior_ship",
+        "score": 9.2,
+        "seconds": 20.1,
+        "feedback": "The image is a stunning piece of cinematic sci-fi concept art that perfectly captures the epic scale and dramatic lighting requested, with only minor nitpicks r"
+      },
+      {
+        "prompt": "splash_epic",
+        "score": 7.5,
+        "seconds": 20.1,
+        "feedback": "The image successfully captures the epic scale and cinematic mood of the prompt with excellent composition, but the presence of garbled, nonsensical text at the"
+      }
+    ]
+  },
+  "flux3_klein_nvfp4": {
+    "label": "FLUX.3 [klein] distilled NVFP4 (Blackwell-only UNET quant)",
+    "avg_score": 8.99,
+    "avg_seconds": 10.6,
+    "rows": [
+      {
+        "prompt": "bg_bridge",
+        "score": 9.5,
+        "seconds": 14.0,
+        "feedback": "Flawless cinematic composition with excellent prompt adherence, realistic lighting, and no visible artifacts."
+      },
+      {
+        "prompt": "bg_planet",
+        "score": 9.5,
+        "seconds": 10.0,
+        "feedback": "Excellent cinematic composition that perfectly captures the alien dusk atmosphere, glowing crystals, and twin moons with no visible artifacts."
+      },
+      {
+        "prompt": "avatar_human",
+        "score": 9.5,
+        "seconds": 10.0,
+        "feedback": "Excellent cinematic portrait with perfect prompt adherence, realistic anatomy, and high-quality lighting."
+      },
+      {
+        "prompt": "avatar_nonhumanoid",
+        "score": 9.2,
+        "seconds": 10.0,
+        "feedback": "Excellent cinematic execution with a highly detailed crystal cluster and atmospheric background, though the \"sentient\" quality could be conveyed with a more org"
+      },
+      {
+        "prompt": "bridge_crew",
+        "score": 7.5,
+        "seconds": 10.0,
+        "feedback": "The image successfully captures the cinematic sci-fi atmosphere and most crew members, but it fails to include the \"floating energy being\" near the viewport, wh"
+      },
+      {
+        "prompt": "exterior_ship",
+        "score": 8.5,
+        "seconds": 10.0,
+        "feedback": "The ship's design is excellent and the rim lighting is dramatic, but the nebula's texture is too electric and web-like rather than a smooth, swirling gas cloud."
+      },
+      {
+        "prompt": "splash_epic",
+        "score": 9.2,
+        "seconds": 10.0,
+        "feedback": "The image perfectly captures the epic scale and cinematic mood, with the planetary rings and fleet silhouettes creating a stunning composition against the dying"
+      }
+    ]
+  },
+  "moss_image_sft_nvfp4": {
+    "label": "MOSS-Image SFT NVFP4 (BennyDaBall GPTQ, same 25-step template)",
+    "avg_score": 9.17,
+    "avg_seconds": 32.1,
+    "rows": [
+      {
+        "prompt": "bg_bridge",
+        "score": 9.5,
+        "seconds": 32.1,
+        "feedback": "Excellent cinematic composition and lighting that perfectly captures the requested empty sci-fi bridge atmosphere with high visual fidelity."
+      },
+      {
+        "prompt": "bg_planet",
+        "score": 9.5,
+        "seconds": 32.1,
+        "feedback": "Excellent cinematic composition with perfect prompt adherence, featuring glowing crystals, twin moons, and a dense violet atmosphere without any visible artifac"
+      },
+      {
+        "prompt": "avatar_human",
+        "score": 9.5,
+        "seconds": 32.1,
+        "feedback": "Flawless execution of the prompt with highly realistic skin textures, accurate age representation, and professional cinematic lighting."
+      },
+      {
+        "prompt": "avatar_nonhumanoid",
+        "score": 9.5,
+        "seconds": 32.1,
+        "feedback": "Excellent cinematic concept art that perfectly captures the luminous, limbless crystal entity and dark engineering bay atmosphere with high visual fidelity."
+      },
+      {
+        "prompt": "bridge_crew",
+        "score": 8.5,
+        "seconds": 32.1,
+        "feedback": "Excellent prompt adherence with all five distinct crew members present and correctly positioned, featuring high-quality cinematic lighting and clean composition"
+      },
+      {
+        "prompt": "exterior_ship",
+        "score": 9.2,
+        "seconds": 32.1,
+        "feedback": "The image is a stunning piece of cinematic concept art that perfectly captures the epic scale and dramatic rim lighting requested, with only minor nitpicks rega"
+      },
+      {
+        "prompt": "splash_epic",
+        "score": 8.5,
+        "seconds": 32.1,
+        "feedback": "The image successfully captures the epic scale and cinematic mood, but the planetary rings are rendered as a single, somewhat ambiguous band rather than distinc"
+      }
+    ]
+  }
+}

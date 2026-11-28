@@ -144,3 +144,19 @@ https://huggingface.co/BennyDaBall/MOSS-Image-SFT-NVFP4/resolve/main/moss_image_
 https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_w4a8_gptq.safetensors -> text_encoders/qwen3.5_9b_w4a8_gptq.safetensors
 https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors -> vae/flux2-vae_small.safetensors
 https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/loras/moss_image_edit_lora_rank_64_bf16.safetensors -> loras/moss_image_edit_lora_rank_64_bf16.safetensors
+
+# ============== Ming-Image 0.2 Design (inclusionAI/Ant Group 6B DiT) ==============
+# MIT license. 6B DiT + Ling-Mini 2.0 text encoder (loads via CLIPLoader
+# type=qwen_image) + its own VAE. Design-specialized t2i (UI screens,
+# infographics, posters, text-heavy layouts — real text rendering), RGBA
+# output with true alpha. Official template: 12 steps / euler / simple /
+# no CFG (BasicGuider), ModelSamplingFlux 1.15/0.5 @ 1536x1536,
+# EmptyLatentImage 2048x2048, optional qwen3.8-27B prompt upsampler (not
+# downloaded — game prompts come pre-written from the game LLM, same skip
+# as MOSS). Needs ComfyUI >= 0.45. #1 open-weight on the Artificial
+# Analysis T2I leaderboard (Nov 2026).
+https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/diffusion_models/ming_image_0.2_design_int8_convrot.safetensors -> diffusion_models/ming_image_0.2_design_int8_convrot.safetensors
+# Encoder w4a8 (12.8 GB) vs int8_convrot (19.5 GB) — same template, w4a8 is
+# the user-requested pick.
+https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.2_ling_mini_2.0_w4a8.safetensors -> text_encoders/ming_image_0.2_ling_mini_2.0_w4a8.safetensors
+https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/vae/ming_image_vae_bf16.safetensors -> vae/ming_image_vae_bf16.safetensors
