@@ -61,14 +61,14 @@ services:
     environment:
       - LLM_URL=${LLM_URL:-http://llama.cpp:8090/v1}
       - LLM_API_KEY=${LLM_API_KEY:-placeholder-key-for-llama-cpp}
-      - LLM_MODEL=${LLM_MODEL:-unsloth/Qwen3.5-27B}
+      - LLM_MODEL=${LLM_MODEL:-unsloth/Qwen3.8-27B-MTP}
       # Decision model for NPC choices (/v1/systemone on the same llama-server)
-      - LLM_DECISION_MODEL=${LLM_DECISION_MODEL:-ggml-org/lev}
+      - LLM_DECISION_MODEL=${LLM_DECISION_MODEL:-LiquidAI/d1-2B}
       - LLM_MAX_TOKENS=${LLM_MAX_TOKENS:-32768}
       - COMFYUI_URL=${COMFYUI_URL:-http://comfyui:8188}
       - COMFYUI_TXT2IMG_MODEL=${COMFYUI_TXT2IMG_MODEL:-flux3_klein_nvfp4}
       - COMFYUI_AVATAR_MODEL=${COMFYUI_AVATAR_MODEL:-}
-      - COMFYUI_EDIT_MODEL=${COMFYUI_EDIT_MODEL:-qwen_image_edit_2511}
+      - COMFYUI_EDIT_MODEL=${COMFYUI_EDIT_MODEL:-qwen_image_edit_2_1_viggle_turbo}
       # Web server bind address (0.0.0.0 needed in Docker)
       - HOST=${HOST:-0.0.0.0}
       - PORT=${PORT:-8000}

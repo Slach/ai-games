@@ -859,7 +859,7 @@ class GameServer:
         self.llm_api_key = os.getenv("LLM_API_KEY", "placeholder-key-for-llama-cpp")
         self.llm_model = os.getenv("LLM_MODEL", "unsloth/Qwen3.5-27B")
         self.decision_url = self.llm_base_url.rstrip("/") + "/systemone"
-        self.decision_model = os.getenv("LLM_DECISION_MODEL", "ggml-org/lev")
+        self.decision_model = os.getenv("LLM_DECISION_MODEL", "LiquidAI/d1-2B")
         self.llm_max_tokens = _safe_int_env("LLM_MAX_TOKENS", 32768)
         self.llm_max_avatar_tokens = _safe_int_env("LLM_MAX_AVATAR_TOKENS", 4096)
         self.turn_progress_actions = _safe_int_env("GAME_TURN_PROGRESS_ACTIONS", 2)
