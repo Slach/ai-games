@@ -31,17 +31,20 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 os.environ.setdefault("COMFYUI_URL", "http://localhost:8188")
 
 import argparse  # noqa: E402
+import asyncio  # noqa: E402
 import json  # noqa: E402
 import logging  # noqa: E402
 import re  # noqa: E402
 import time  # noqa: E402
 
 import dspy  # noqa: E402
+from openai import AsyncOpenAI  # noqa: E402
 
+from eval_prod_path import build_prompts, call_prod  # noqa: E402
 from language import LANGUAGE_RU  # noqa: E402
-from llm import make_judge_lm, make_lm, unload_model  # noqa: E402
-from run_optimize import STUDENT_PARAMS, build_dataset, preflight_lm  # noqa: E402
-from signatures import CombinedOutcomeRU, NarrativePairJudge  # noqa: E402
+from llm import make_judge_lm, unload_model  # noqa: E402
+from run_optimize import build_dataset, preflight_lm  # noqa: E402
+from signatures import NarrativePairJudge  # noqa: E402
 
 logger = logging.getLogger("narrative_bakeoff")
 
@@ -51,15 +54,6 @@ TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
 N_TRAIN, N_DEV = 6, 6
 
 _VERDICT_RE = re.compile(r"\b([012])\b")
-
-
-def _extract_narrative(raw: str) -> str | None:
-    try:
-        data = json.loads(str(raw).strip())
-    except json.JSONDecodeError:
-        return None
-    narrative = str(data.get("outcome_narrative", "") or "").strip()
-    return narrative or None
 
 
 def _verdict_value(pred) -> int | None:
@@ -92,25 +86,29 @@ def main() -> None:
     logger.info("devset combined_outcome: %d кейсов", len(devset))
 
     # Фаза 1 — генерация: один студент в памяти, после последнего кейса выгружаем.
-    program = dspy.Predict(CombinedOutcomeRU)
+    # Ходим через прод-путь (prompts.py билдеры + response_format=json_schema),
+    # НЕ через dspy: грамматика llama.cpp возвращает чистый JSON схемы
+    # COMBINED_OUTCOME, который dspy-адаптер (ожидающий свой формат
+    # {"outcome_json": ...}) распарсить не может. eval_prod_path.call_prod —
+    # тот же запрос, что шлёт GameServer._call_llm, включая plain-text fallback.
+    client = AsyncOpenAI(
+        base_url=os.getenv("LLM_URL", "http://localhost:8090/v1"),
+        api_key=os.getenv("LLM_API_KEY", "placeholder-key-for-llama-cpp"),
+    )
     generations = {base: [], candidate: []}
     for model in models:
-        lm = make_lm(model=model, **STUDENT_PARAMS["combined_outcome"])
-        preflight_lm(lm)
         for example in devset:
-            inputs = example.inputs()
+            system, user = build_prompts("combined_outcome", LANGUAGE_RU, example)
             t0 = time.time()
             try:
-                with dspy.context(lm=lm):
-                    pred = program(**inputs)
+                data = asyncio.run(call_prod(client, model, "combined_outcome", system, user))
+                narrative = str(data.get("outcome_narrative", "") or "").strip() or None
             except Exception:
-                # dspy выкинет AdapterParseError после своих ретраев (например,
-                # flint сжигает весь бюджет на reasoning и возвращает пустой
-                # текст) — один битый кейс не должен убивать весь прогон.
+                # один битый кейс (пустой completion, недоступный роутер) не
+                # должен убивать весь прогон
                 logger.warning("%s / %s: генерация упала", model, example.case_id, exc_info=True)
-                pred = None
+                narrative = None
             seconds = round(time.time() - t0, 1)
-            narrative = _extract_narrative(getattr(pred, "outcome_json", "")) if pred else None
             generations[model].append({
                 "case_id": example.case_id,
                 "narrative": narrative,
@@ -121,14 +119,16 @@ def main() -> None:
                         model, example.case_id,
                         "OK" if narrative else "JSON FAIL",
                         len(narrative.split()) if narrative else 0,
-                        seconds,
-                        "" if narrative else f" raw={str(getattr(pred, 'outcome_json', ''))[:120]!r}")
+                        seconds)
         unload_model(model)
 
     # Фаза 2 — судейство: каждый судья проходит по одним и тем же парам, между судьями выгрузка.
     judge_results = []
     for judge_model in judges:
-        judge_lm = make_judge_lm(model=judge_model)
+        # 8192, не дефолтные 1024: судьи с неотключаемым thinking (LFM2.5
+        # кладёт рассуждения в reasoning_content из jinja-шаблона) сжигают
+        # бюджет до вердикта и возвращают пустой text.
+        judge_lm = make_judge_lm(model=judge_model, max_tokens=8192)
         preflight_lm(judge_lm)
         judge = dspy.Predict(NarrativePairJudge)
         wins = {base: 0, candidate: 0}
