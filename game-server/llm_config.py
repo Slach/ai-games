@@ -271,6 +271,15 @@ _QWEN3_8_27B_SAMPLING: dict[bool, dict[str, float | int]] = {
 MODEL_SAMPLING_MODES: dict[str, dict[bool, dict[str, float | int]]] = {
     "unsloth/Qwen3.8-27B-MTP": _QWEN3_8_27B_SAMPLING,
     "unsloth/Qwen3.8-27B-NVFP4": _QWEN3_8_27B_SAMPLING,
+    # GigaChat4-37B-A4B vendor card sampling (baked into the GGUF per the card,
+    # repeated here so the API call matches). Reasoning toggle is the template's
+    # ``reasoning`` kwarg — enable_thinking is ignored by it, reasoning stays on.
+    "ai-sage/GigaChat4-37B-A4B": {
+        True: {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0,
+               "presence_penalty": 0.0, "repetition_penalty": 1.0},
+        False: {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0,
+                "presence_penalty": 0.0, "repetition_penalty": 1.0},
+    },
 }
 
 
