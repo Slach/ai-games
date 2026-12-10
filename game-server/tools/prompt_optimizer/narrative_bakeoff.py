@@ -68,6 +68,10 @@ def main() -> None:
     parser.add_argument("--judges", default=os.getenv("JUDGE_MODEL", ""),
                         help="Судьи через запятую (default: одна модель из JUDGE_MODEL); "
                              "каждый судья оценивает все пары отдельным проходом")
+    parser.add_argument("--reuse-generations", action="store_true",
+                        help="Переиспользовать нарративы из compiled/narrative_bakeoff_generations.json "
+                             "вместо генерации (модель могла быть выгружена с роутера — её форк "
+                             "llama.cpp требует другой образ)")
     args = parser.parse_args()
 
     models = [m.strip() for m in args.models.split(",") if m.strip()]
@@ -96,7 +100,17 @@ def main() -> None:
         api_key=os.getenv("LLM_API_KEY", "placeholder-key-for-llama-cpp"),
     )
     generations = {base: [], candidate: []}
+    cache_path = os.path.join(TOOL_DIR, "compiled", "narrative_bakeoff_generations.json")
+    cache = {}
+    if args.reuse_generations and os.path.exists(cache_path):
+        with open(cache_path, encoding="utf-8") as f:
+            cache = json.load(f)
     for model in models:
+        cached = cache.get(model)
+        if cached and len(cached) == len(devset) and all(g["narrative"] for g in cached):
+            generations[model] = cached
+            logger.info("%s: переиспользовано %d нарративов из %s", model, len(cached), cache_path)
+            continue
         for example in devset:
             system, user = build_prompts("combined_outcome", LANGUAGE_RU, example)
             t0 = time.time()
@@ -115,12 +129,16 @@ def main() -> None:
                 "words": len(narrative.split()) if narrative else 0,
                 "seconds": seconds,
             })
-            logger.info("%s / %s: %s (%d слов, %.1fs%s)",
+            logger.info("%s / %s: %s (%d слов, %.1fs)",
                         model, example.case_id,
                         "OK" if narrative else "JSON FAIL",
                         len(narrative.split()) if narrative else 0,
                         seconds)
         unload_model(model)
+
+    cache.update(generations)
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump(cache, f, ensure_ascii=False, indent=2)
 
     # Фаза 2 — судейство: каждый судья проходит по одним и тем же парам, между судьями выгрузка.
     judge_results = []

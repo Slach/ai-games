@@ -187,6 +187,14 @@ MODEL_USE_CASES: dict[str, dict[str, dict[str, LLMParams]]] = {
     # temperature 0.7. The vendor card recommends temperature 1.0, but at 1.0
     # the prod path drops to 0.975 (personal_outcomes missed for a decider) —
     # contract discipline wins, so 0.7 stays.
+    # 2026-12-09: hypothesis "1.5 loses because it runs on Hemmingway-1's
+    # baked prompts" was tested and rejected — all 6 optimizer use cases were
+    # re-compiled with 1.5 as the student (bootstrap demos; scene_instruction
+    # even improved 82.4→87.8), and a narrative bakeoff with 1.5's own demos
+    # installed still ended 0:6 with 1.5 narratives SHRINKING to 62 words
+    # vs 140 (baseline run: 87 vs 174; judges cite dry summaries, missing
+    # atmosphere). The terseness is intrinsic to the model, not prompt
+    # drift — keep Hemmingway-1 as the narrative/prod model.
     "bartowski/HemmingwayAI_Hemmingway-1.5": {
         "combined_outcome": _use_case(
             LLMParams(temperature=0.7, max_tokens=262144, enable_thinking=False),
