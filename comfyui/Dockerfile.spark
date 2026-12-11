@@ -83,8 +83,9 @@ RUN git clone --depth 1 https://github.com/kijai/ComfyUI-KJNodes.git /opt/ComfyU
 RUN git clone --depth 1 https://github.com/cubiq/ComfyUI_IPAdapter_plus.git /opt/ComfyUI/custom_nodes/ComfyUI_IPAdapter_plus
 
 # Install ComfyUI-GGUF (GGUF model loader — required for Qwen-Image-Edit-2511
-# GGUF quantized models; provides the UnetLoaderGGUF node)
-RUN git clone --depth 1 https://github.com/city96/ComfyUI-GGUF.git /opt/ComfyUI/custom_nodes/ComfyUI-GGUF && \
+# and Ideogram-4.6-dev GGUF quantized models; provides the UnetLoaderGGUF node).
+# molbal fork is the maintained continuation of the archived city96 repo.
+RUN git clone --depth 1 https://github.com/molbal/ComfyUI-GGUF.git /opt/ComfyUI/custom_nodes/ComfyUI-GGUF && \
     /opt/ComfyUI/.venv/bin/pip install --index-url https://mirrors.aliyun.com/pypi/simple/ \
     -r /opt/ComfyUI/custom_nodes/ComfyUI-GGUF/requirements.txt
 

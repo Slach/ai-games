@@ -160,3 +160,12 @@ https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/diffusion_models/ming_i
 # the user-requested pick.
 https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.2_ling_mini_2.0_w4a8.safetensors -> text_encoders/ming_image_0.2_ling_mini_2.0_w4a8.safetensors
 https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/vae/ming_image_vae_bf16.safetensors -> vae/ming_image_vae_bf16.safetensors
+
+# ============== Ideogram-4.6-dev GGUF Q4 (9B DiT, non-commercial license) ==============
+# GGUF quants load via UnetLoaderGGUF (molbal/ComfyUI-GGUF). Text encoder
+# qwen3vl_8b_int8_convrot (Qwen-Image-2.1 section) and flux2-vae (FLUX.2
+# section) already downloaded — shared. Needs ComfyUI >= 0.48.0.
+# Ideogram4Scheduler: 12 steps, euler, CFG 1.0 via BasicGuider.
+# Q4_K_M — recommended daily driver (6.18 GB); Q4_K_S — compact 8 GB VRAM (5.69 GB).
+https://huggingface.co/Abiray/Ideogram-4.6-dev-GGUF/resolve/main/Ideogram-4.6-dev-Q4_K_M.gguf -> unet/Ideogram-4.6-dev-Q4_K_M.gguf
+https://huggingface.co/Abiray/Ideogram-4.6-dev-GGUF/resolve/main/Ideogram-4.6-dev-Q4_K_S.gguf -> unet/Ideogram-4.6-dev-Q4_K_S.gguf
