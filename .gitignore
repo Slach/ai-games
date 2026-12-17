@@ -9,6 +9,10 @@ comfyui/files/*
 !comfyui/files/.gitkeep
 !comfyui/files/**/.gitkeep
 comfyui/web_custom_versions/
+# baku: rendered takes and the shader cache are volumes
+baku/files/*
+!baku/files/.gitkeep
+baku/cache/
 .aider*
 .claude/
 .qwen/

@@ -32,6 +32,11 @@
   content generation backend for images, videos, and comics.
   Called directly via HTTP API.
 
+- **[Baku](https://github.com/anomalyco/baku) + [Physika](https://github.com/voyager-so/physika)**
+  - headless Blender 5.3 for agents with rigid-body and destruction bakes,
+  as the `baku` compose service (see [baku](#baku)). Nothing calls it from
+  the game code yet.
+
 ## Deployment
 
 - Always use PYTHONDONTWRITEBYTECODE=1 for running python code
@@ -286,6 +291,12 @@ cd game-scheduler && ../.venv/bin/python -m unittest discover -s tests -t .
 cd game-analyzer/backend && ../../.venv/bin/python -m unittest discover -s tests -t .
 ```
 
+The `baku` bridge (`baku/app`, same layout; fake CLIs, so no GPU or image):
+
+```bash
+cd baku/app && ../../.venv/bin/python -m unittest discover -s tests -t .
+```
+
 ## game-analyzer
 
 Web UI (FastAPI + Svelte/SvelteFlow, http://127.0.0.1:8002) that renders a
@@ -302,3 +313,46 @@ Legacy files (everything generated before the table existed) are imported
 once via `POST /admin/import-log-events` on game-server (the analyzer's
 "Import legacy logs" button calls it through `/api/import-logs`). The
 importer is idempotent — it skips files whose stem already has an event row.
+
+## baku
+
+Headless Blender 5.3 for agents ([Baku](https://github.com/anomalyco/baku):
+Psychoscript, snapshots, render) with [Physika](https://github.com/voyager-so/physika)
+rigid-body and destruction bakes. It is its own compose service (`baku`,
+http://127.0.0.1:8093) built from `baku/Dockerfile.spark`; no other service
+imports it, and nothing in the game code calls it yet. Both projects are
+GPL-3.0-or-later, which is one more reason it stays a separate image.
+
+Neither ships linux/arm64 builds, so the image builds every native piece from
+pinned sources:
+
+- `libbaku` — Blender without Python, by baku's own `tools/build-blender.sh`
+  over Blender's official `lib/linux_arm64` precompiled libraries;
+- `/opt/blender` — Blender with Python, for the Physika add-on, from the same
+  source tree and libraries;
+- `ba`, `ba-daemon` — the Rust workspace;
+- `/opt/physika` — the Physika wheel, with `baku/patches/physika-linux-arm64.patch`
+  adding the `linux-arm64` target.
+
+The first build takes 1.5–2.5 hours (`docker compose build baku`); later ones
+reuse the layer cache. Pins (`BAKU_COMMIT`, `PHYSIKA_COMMIT`,
+`BLENDER_LIBS_COMMIT`) are `ARG`s at the top of the Dockerfile.
+
+The bridge (`baku/app/main.py`) runs the real CLIs in `/files`, which is
+`./baku/files/` on the host. Every answer is
+`{exit_code, stdout, stderr, duration_ms}`; `stdout` is parsed JSON when the
+CLI printed one.
+
+- `POST /ba` `{session, args, stdin?, timeout_ms?}` — `ba --session <session>
+  <args>`. A script for `ba script -` travels in `stdin`.
+- `POST /physika` `{args}` — `physika <args>` (`bake`, `preview`, `doctor`,
+  `inspect`; add `--json`).
+- `POST /blender` `{script, args}` — runs the Python script in the Blender that
+  carries the Physika add-on; `args` names the `.blend` to open. This is where
+  Physika effects are declared (`v.fracture`, `v.debris`).
+
+Baku edits and renders; Physika bakes what Baku saved. A destruction shot is
+three calls: `/ba` builds the scene and saves `shot.blend`, `/blender` declares
+the fracture and `/physika` bakes `shot.baked.blend`, then `/ba` opens the
+baked file and renders it. Paths outside `/files`, `ba update` and the flags
+that move the runtime or the install prefix are refused.

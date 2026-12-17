@@ -11,7 +11,10 @@ ARG CUDA_VERSION=13.3.1
 # 2026-11-11: bumped to v0.45.0 for official MiniMax-H3-Image support
 # (ede4e5fe "Support MiniMax-H3-image": MiniMaxH3ImageConditioning node,
 # pruned-UNET detection, 32B encoder, own VAE).
-ARG COMFYUI_COMMIT=989d93d0d968e704c589ce0146bb18c77f6b50cc
+# 2026-12-14: bumped to v0.48.2 for native Ideogram 4.6 support (PR #18322,
+# CLIPLoader type=ideogram4, Ideogram4Scheduler) — required by
+# Ideogram-4.6-dev GGUF Q4_K_M.
+ARG COMFYUI_COMMIT=d17e3b67206f516a278a7b4b22bd312cdb0ec2ca
 
 FROM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu${UBUNTU_VERSION} AS base
 

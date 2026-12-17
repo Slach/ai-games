@@ -175,6 +175,15 @@ MODELS: dict[str, ModelConfig] = {
         label="Ming-Image 0.2 Design int8_convrot (12 steps, no CFG, Ling-Mini 2.0)",
         builder="ming_image_0_2",
     ),
+    # ── Ideogram-4.6-dev: ideogram-ai 9B DiT, non-commercial license ──────
+    # GGUF Q4_K_M (6.18 GB) via UnetLoaderGGUF. Encoder qwen3vl_8b_int8_convrot
+    # (CLIPLoader type=ideogram4, shared with Qwen-Image-2.1), flux2-vae.
+    # Reference template: 12 steps, Ideogram4Scheduler mu 1.25 / std 2.25,
+    # euler, CFG-free (BasicGuider). Needs ComfyUI >= 0.48.0.
+    "ideogram_4_6_q4_km": ModelConfig(
+        label="Ideogram-4.6-dev GGUF Q4_K_M (12 steps, no CFG, Qwen3-VL-8B)",
+        builder="ideogram_4_6_q4_km",
+    ),
 }
 
 # Global default for txt2img (and img2img). Override via COMFYUI_TXT2IMG_MODEL.

@@ -167,4 +167,7 @@ https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/vae/ming_image_vae_bf16
 # section) already downloaded — shared. Needs ComfyUI >= 0.48.0.
 # Ideogram4Scheduler: 12 steps, euler, CFG 1.0 via BasicGuider.
 # Q4_K_M — recommended daily driver, best quality/VRAM sweet spot (6.18 GB).
-https://huggingface.co/Abiray/Ideogram-4.6-dev-GGUF/resolve/main/Ideogram-4.6-dev-Q4_K_M.gguf -> unet/Ideogram-4.6-dev-Q4_K_M.gguf
+# NOT downloaded: lost the 2026-12-14 bake-off (8.51 vs MOSS 9.13 / klein
+# nvfp4 8.99; anthropomorphized the limbless crystal avatar, slowest of four
+# at 37s). Re-enable only if needed:
+# https://huggingface.co/Abiray/Ideogram-4.6-dev-GGUF/resolve/main/Ideogram-4.6-dev-Q4_K_M.gguf -> unet/Ideogram-4.6-dev-Q4_K_M.gguf

@@ -840,6 +840,119 @@ def _build_flux2_klein_workflow(
     }
 
 
+def _build_ideogram_4_6_gguf_workflow(
+    prompt: str,
+    width: int,
+    height: int,
+    seed: int,
+    filename_prefix: str,
+) -> dict[str, Any]:
+    """Build an Ideogram-4.6-dev GGUF Q4_K_M text-to-image workflow.
+
+    9B DiT (ideogram-ai, non-commercial license). Follows the reference
+    graph from Abiray/Ideogram-4.6-dev-GGUF (workflows/Ideogram_4.6_dev_
+    GGUF_T2I_Workflow.json): stock core nodes + UnetLoaderGGUF only,
+    CFG-free sampling via BasicGuider.
+
+    Model combination:
+      UNET: Ideogram-4.6-dev-Q4_K_M.gguf (~6.18 GB, via ComfyUI-GGUF)
+      CLIP: qwen3vl_8b_int8_convrot.safetensors (``CLIPLoader``, type=ideogram4)
+      VAE:  flux2-vae.safetensors
+      Sampler: 12 steps, Ideogram4Scheduler mu=1.25 std=2.25, euler
+    """
+    if seed == 0:
+        seed = secrets.randbelow(2**63 + 1)
+
+    return {
+        # Load GGUF UNET (ComfyUI-GGUF custom node)
+        "1": {
+            "class_type": "UnetLoaderGGUF",
+            "inputs": {
+                "unet_name": "Ideogram-4.6-dev-Q4_K_M.gguf",
+            },
+        },
+        # CLIP text encoder: Qwen3-VL-8B, type=ideogram4
+        "2": {
+            "class_type": "CLIPLoader",
+            "inputs": {
+                "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+                "type": "ideogram4",
+            },
+        },
+        # Load VAE (flux2-family)
+        "3": {
+            "class_type": "VAELoader",
+            "inputs": {
+                "vae_name": "flux2-vae.safetensors",
+            },
+        },
+        # Encode prompt
+        "4": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {
+                "text": prompt,
+                "clip": ["2", 0],
+            },
+        },
+        "5": {
+            "class_type": "RandomNoise",
+            "inputs": {"noise_seed": seed},
+        },
+        "6": {
+            "class_type": "KSamplerSelect",
+            "inputs": {"sampler_name": "euler"},
+        },
+        # Reference schedule: 12 steps, mu 1.25, std 2.25
+        "7": {
+            "class_type": "Ideogram4Scheduler",
+            "inputs": {
+                "steps": 12,
+                "width": width,
+                "height": height,
+                "mu": 1.25,
+                "std": 2.25,
+            },
+        },
+        "8": {
+            "class_type": "EmptyFlux2LatentImage",
+            "inputs": {
+                "width": width,
+                "height": height,
+                "batch_size": 1,
+            },
+        },
+        # CFG-free guiding (distilled model)
+        "9": {
+            "class_type": "BasicGuider",
+            "inputs": {
+                "model": ["1", 0],
+                "conditioning": ["4", 0],
+            },
+        },
+        "10": {
+            "class_type": "SamplerCustomAdvanced",
+            "inputs": {
+                "noise": ["5", 0],
+                "guider": ["9", 0],
+                "sampler": ["6", 0],
+                "sigmas": ["7", 0],
+                "latent_image": ["8", 0],
+            },
+        },
+        "11": {
+            "class_type": "VAEDecode",
+            "inputs": {"samples": ["10", 0], "vae": ["3", 0]},
+        },
+        "12": {
+            "class_type": "SaveImage",
+            "inputs": {
+                "filename_prefix": filename_prefix,
+                "images": ["11", 0],
+            },
+        },
+    }
+
+
 def _build_flux3_klein_workflow(
     prompt: str,
     width: int,
@@ -2149,6 +2262,7 @@ def _build_ming_image_workflow(
 _TXT2IMG_BUILDERS = {
     "z_image_turbo": _build_zimage_turbo_workflow,
     "flux2_klein_4b": _build_flux2_klein_workflow,
+    "ideogram_4_6_q4_km": _build_ideogram_4_6_gguf_workflow,
     "flux3_klein": _build_flux3_klein_workflow,
     "flux3_klein_nvfp4": _build_flux3_klein_nvfp4_workflow,
     "llada_image_turbo": _build_llada_turbo_workflow,

@@ -50,6 +50,48 @@ services:
               count: all
               capabilities: [gpu]
 
+  # Baku - headless Blender 5.3 for agents (Psychoscript, render) with Physika
+  # rigid-body and destruction bakes, built for linux/arm64 (baku/Dockerfile.spark;
+  # the first build takes 1.5-2.5 hours: docker compose build baku).
+  # The bridge exposes the ba and physika CLIs over HTTP; scenes, takes and
+  # renders live in ./baku/files.
+  baku:
+    image: baku:spark-full
+    build:
+      dockerfile: Dockerfile.spark
+      context: baku/
+    ports:
+      - "127.0.0.1:8093:8093"
+    environment:
+      # graphics: the NVIDIA Vulkan driver (EEVEE, Workbench) is injected only with it
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
+      - BAKU_GPU=${BAKU_GPU:-auto}
+      - BAKU_GPU_SLOTS=${BAKU_GPU_SLOTS:-1}
+      # Short socket paths; sessions do not outlive the container
+      - BAKU_RUNTIME_DIR=/tmp/baku
+      # Shader cache volume: first renders otherwise spend minutes compiling
+      - BAKU_CACHE_DIR=/cache
+      - PYTHONDONTWRITEBYTECODE=1
+    volumes:
+      - ./baku/files/:/files
+      - ./baku/cache/:/cache
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8093/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - spark-network
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
   # Game Server API - FastAPI service for game orchestration
   game-server:
     image: game-server:spark-full

@@ -1,0 +1,5 @@
+# Renders and shader caches are volumes, not build context
+files/
+cache/
+__pycache__/
+*.pyc

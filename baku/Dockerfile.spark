@@ -1,0 +1,216 @@
+# syntax=docker/dockerfile:1-labs
+# Baku x Physika for linux/arm64 (DGX Spark, GB10). Neither project ships
+# linux/arm64 builds, so every native piece is built here from pinned sources:
+#   /opt/baku    ba, ba-daemon and lib/ (libbaku.so = Blender 5.3.0 without
+#                Python, built by baku's own tools/build-blender.sh)
+#   /opt/blender Blender 5.3.0 with Python, for the Physika add-on, from the
+#                same source tree and libraries as libbaku
+#   /opt/physika the physika CLI
+#   /app         the HTTP bridge (app/)
+ARG UBUNTU=ubuntu:24.04
+# Rust version from baku's .github/workflows/release.yml
+ARG RUST_IMAGE=rust:1.100.1
+ARG UV_IMAGE=astral/uv:python3.14-bookworm-slim
+# The default PyPI CDN is throttled on this network (see comfyui/Dockerfile.spark)
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+# baku pin (v0.7.4): bump to move to a newer upstream. The pin is part of the
+# fetch command, so bumping it busts the clone layer cache.
+ARG BAKU_COMMIT=1d40a25d7eb941a9fa130303c2fb2ca5969e55aa
+# Physika pin (v0.2.1)
+ARG PHYSIKA_COMMIT=3839fdf5ff4355f6e8565391acdcc2ee122d8af1
+ARG PHYSIKA_VERSION=0.2.1
+# Blender's precompiled linux/arm64 libraries: the commit Blender v5.3.0
+# gitlinks as lib/linux_arm64 (branch blender-v5.3-release of
+# projects.blender.org/blender/lib-linux_arm64). baku mirrors only linux_x64,
+# so its tools/build-blender.sh gets these through BLENDER_LIBDIR.
+ARG BLENDER_LIBS_COMMIT=a478c8bd90f327e8bd26085544c8d41ac22657a9
+# Leaves cores for llama.cpp, ComfyUI and the bot while the image builds.
+ARG JOBS=12
+
+# COPY --from takes stage names, not variables: these only name the images.
+FROM ${RUST_IMAGE} AS rust-image
+FROM ${UV_IMAGE} AS uv-image
+
+# Pinned sources: both repositories, Blender's arm64 libraries and Blender itself.
+FROM ${UBUNTU} AS src
+RUN apt update && apt install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        git \
+        git-lfs \
+        xz-utils \
+        zstd \
+    && apt clean && rm -rf /var/lib/apt/lists/*
+# Re-declare inside the stage: a global (pre-FROM) ARG is empty unless
+# re-declared here. Placed after the apt layer so bumping a pin does not
+# invalidate the cached system-packages layer.
+ARG BAKU_COMMIT
+ARG PHYSIKA_COMMIT
+ARG BLENDER_LIBS_COMMIT
+# baku: build scripts, the Blender library patch and the Rust workspace
+RUN git init /src/baku \
+    && git -C /src/baku remote add origin https://github.com/anomalyco/baku.git \
+    && git -C /src/baku fetch --depth 1 origin ${BAKU_COMMIT} \
+    && git -C /src/baku checkout --detach FETCH_HEAD \
+    && test "$(git -C /src/baku rev-parse HEAD)" = "${BAKU_COMMIT}"
+RUN git init /src/physika \
+    && git -C /src/physika remote add origin https://github.com/voyager-so/physika.git \
+    && git -C /src/physika fetch --depth 1 origin ${PHYSIKA_COMMIT} \
+    && git -C /src/physika checkout --detach FETCH_HEAD \
+    && test "$(git -C /src/physika rev-parse HEAD)" = "${PHYSIKA_COMMIT}"
+# Blender's precompiled linux/arm64 libraries (Git LFS)
+RUN git lfs install --system \
+    && git clone --depth 1 --branch blender-v5.3-release \
+        https://projects.blender.org/blender/lib-linux_arm64 /src/lib-linux_arm64 \
+    && test "$(git -C /src/lib-linux_arm64 rev-parse HEAD)" = "${BLENDER_LIBS_COMMIT}"
+# Blender v5.3.0 source: the archive baku's tools/build-blender.sh pins, with
+# the LFS pointers materialized. The checksum file is what that script checks,
+# so it verifies the tree instead of downloading it again.
+RUN curl -fsSL --retry 3 -o /tmp/blender.tar.zst \
+        https://github.com/anomalyco/baku-upstream-mirror/releases/download/v5.3.0-usd26.08/blender.tar.zst \
+    && echo "e6720e6c339b37b04746272176aaa5a73dfb3f70368705e817704ae402f3f195  /tmp/blender.tar.zst" \
+        | sha256sum -c --quiet - \
+    && mkdir /src/blender \
+    && zstd -dcq /tmp/blender.tar.zst | tar -x -C /src/blender \
+    && echo "e6720e6c339b37b04746272176aaa5a73dfb3f70368705e817704ae402f3f195" > /src/blender/.baku-sha256 \
+    && rm /tmp/blender.tar.zst
+
+# libbaku: Blender 5.3.0 as a Python-free shared library with baku's C ABI shim,
+# the Python-free OpenUSD it links, and the movie codecs ba edit loads.
+FROM src AS libbaku
+# Blender 5.3 requires GCC 14; Ubuntu 24.04's default compiler is GCC 13.
+RUN apt update && apt install -y --no-install-recommends \
+        binutils \
+        build-essential \
+        cmake \
+        file \
+        g++-14 \
+        gcc-14 \
+        lld \
+        ninja-build \
+        pkg-config \
+        python3 \
+    && apt clean && rm -rf /var/lib/apt/lists/*
+ENV CC=gcc-14 \
+    CXX=g++-14
+ARG JOBS
+# Cycles' CUDA/OptiX kernels from the official Blender 5.3.0 build: GPU code,
+# so the x64 archive serves as is. This build compiles none and fails without them.
+RUN /src/baku/tools/fetch-cycles-kernels.sh /src/blender-official
+# The script hard-codes linux_x64 where the platform does not matter (OptiX
+# headers, the kernel copy); BLENDER_LIBDIR points the build itself at the
+# linux_arm64 libraries. Its own gates (no CPython, no X11/GL, resolved
+# dependencies) run as part of the build.
+RUN BLENDER_SRC_ROOT=/src BLENDER_DIR=/src/blender BLENDER_LIBDIR=/src/lib-linux_arm64 \
+        BLENDER_BUILD_DIR=/src/build-baku BAKU_LIB_DIR=/out/baku-lib \
+        PORTABLE_BLENDER_DIR=/src/blender-official JOBS=${JOBS} \
+        bash /src/baku/tools/build-blender.sh \
+    && BAKU_EDIT_FFMPEG=/src/lib-linux_arm64/ffmpeg \
+        bash /src/baku/tools/build-edit-codecs.sh /out/baku-lib/edit
+
+# Blender with Python for the Physika add-on: the same source and libraries,
+# built as the stock headless application (the shim patch is only active under
+# WITH_BAKU_LIB). CPU only: Physika bakes and previews on the CPU.
+FROM libbaku AS blender-py
+ARG JOBS
+RUN cmake -S /src/blender -B /src/build-blender-py -G Ninja \
+        -C /src/blender/build_files/cmake/config/blender_headless.cmake \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/out/blender \
+        -DWITH_INSTALL_PORTABLE=ON \
+        -DLIBDIR=/src/lib-linux_arm64 \
+        -DWITH_VULKAN_BACKEND=ON \
+        -DWITH_OPENGL_BACKEND=OFF \
+        -DWITH_GHOST_X11=OFF \
+        -DWITH_GHOST_WAYLAND=OFF \
+        -DWITH_CYCLES_DEVICE_CUDA=OFF \
+        -DWITH_CYCLES_DEVICE_OPTIX=OFF \
+        -DWITH_CYCLES_DEVICE_HIP=OFF \
+    && ninja -C /src/build-blender-py -j "${JOBS}" install
+
+# ba and ba-daemon, linked against the library above
+FROM libbaku AS rust
+ARG JOBS
+COPY --from=rust-image /usr/local/rustup /usr/local/rustup
+COPY --from=rust-image /usr/local/cargo /usr/local/cargo
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:${PATH}
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    cd /src/baku && BAKU_LIB_DIR=/out/baku-lib cargo build --release --locked -j "${JOBS}" \
+        -p ba-cli -p ba-daemon
+
+# Physika: the engine, the Blender extension and the wheel for linux-arm64
+FROM blender-py AS physika
+ARG PIP_INDEX_URL
+ARG PHYSIKA_VERSION
+COPY --from=uv-image /usr/local/bin/uv /usr/local/bin/uv
+COPY patches/physika-linux-arm64.patch /tmp/physika-linux-arm64.patch
+# The extension installs into a profile inside the image, not a home directory.
+ENV BLENDER=/out/blender/blender \
+    BLENDER_USER_RESOURCES=/opt/physika/blender-user \
+    PATH=/out/blender:${PATH} \
+    UV_INDEX_URL=${PIP_INDEX_URL} \
+    UV_LINK_MODE=copy
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    git -C /src/physika apply /tmp/physika-linux-arm64.patch \
+    && cd /src/physika && python3 blender/build.py "${PHYSIKA_VERSION}" \
+    && uv build --wheel python --out-dir dist \
+    && uv venv --python /usr/bin/python3 /opt/physika \
+    && uv pip install --python /opt/physika/bin/python "dist/physika-${PHYSIKA_VERSION}-*.whl" \
+    && /opt/physika/bin/physika install-blender
+
+# Runtime. The NVIDIA Vulkan driver loads glvnd's EGL on init; without libegl1
+# it reports an incompatible driver and only software Vulkan remains (hence no
+# Mesa Vulkan drivers either: ba must not pick llvmpipe over the GPU). libgl1,
+# libx11-6, libxext6, libsm6 and libice6 are what Blender's stock OpenUSD
+# library, which the Python build carries, links from the system.
+FROM ${UBUNTU} AS runtime
+ARG PIP_INDEX_URL
+RUN apt update && apt install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        libegl1 \
+        libgcc-s1 \
+        libgl1 \
+        libgomp1 \
+        libice6 \
+        libsm6 \
+        libstdc++6 \
+        libx11-6 \
+        libxext6 \
+        python3 \
+        python3-venv \
+        tini \
+    && apt clean && rm -rf /var/lib/apt/lists/*
+COPY --from=rust /src/baku/target/release/ba /src/baku/target/release/ba-daemon /opt/baku/bin/
+COPY --from=libbaku /out/baku-lib/ /opt/baku/lib/
+COPY --from=blender-py /out/blender/ /opt/blender/
+COPY --from=physika /opt/physika/ /opt/physika/
+COPY app/requirements.txt /app/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    python3 -m venv /opt/bridge \
+    && /opt/bridge/bin/pip install --index-url "${PIP_INDEX_URL}" -r /app/requirements.txt
+COPY app/ /app/
+# Nothing may depend on a library this image lacks.
+RUN for binary in /opt/baku/lib/libbaku.so /opt/baku/lib/lib/libusd_ms.so \
+        /opt/baku/lib/edit/libba_media.so /opt/baku/bin/ba /opt/baku/bin/ba-daemon \
+        /opt/blender/blender; do \
+        missing="$(ldd "${binary}" | grep 'not found' || true)"; \
+        if [ -n "${missing}" ]; then echo "${binary}:${missing}"; exit 1; fi; \
+    done
+ENV PATH=/opt/baku/bin:/opt/blender:/opt/physika/bin:${PATH} \
+    BAKU_RUNTIME_DIR=/tmp/baku \
+    BAKU_CACHE_DIR=/cache \
+    BLENDER_USER_RESOURCES=/opt/physika/blender-user \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+# Scenes, takes and renders (/files) and the shader cache (/cache) are volumes.
+RUN mkdir -p /files /cache
+WORKDIR /app
+EXPOSE 8093
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=20s \
+    CMD ["curl", "-f", "http://localhost:8093/health"]
+# tini reaps the daemons that ba starts and leaves behind when a client exits.
+ENTRYPOINT ["tini", "--"]
+CMD ["/opt/bridge/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8093"]
