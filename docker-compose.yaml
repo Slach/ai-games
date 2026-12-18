@@ -52,7 +52,7 @@ services:
 
   # Baku - headless Blender 5.3 for agents (Psychoscript, render) with Physika
   # rigid-body and destruction bakes, built for linux/arm64 (baku/Dockerfile.spark;
-  # the first build takes 1.5-2.5 hours: docker compose build baku).
+  # the first build takes about half an hour: docker compose build baku).
   # The bridge exposes the ba and physika CLIs over HTTP; scenes, takes and
   # renders live in ./baku/files.
   baku:
@@ -60,6 +60,8 @@ services:
     build:
       dockerfile: Dockerfile.spark
       context: baku/
+    # ba insists that its shader cache (/cache) belongs to the user it runs as
+    user: "${UID:-1000}:${GID:-1000}"
     ports:
       - "127.0.0.1:8093:8093"
     environment:
@@ -71,6 +73,8 @@ services:
       - BAKU_RUNTIME_DIR=/tmp/baku
       # Shader cache volume: first renders otherwise spend minutes compiling
       - BAKU_CACHE_DIR=/cache
+      # ba reads ~/.config/baku; the host user has no writable home in the image
+      - HOME=/tmp/home
       - PYTHONDONTWRITEBYTECODE=1
     volumes:
       - ./baku/files/:/files

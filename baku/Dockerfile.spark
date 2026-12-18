@@ -108,12 +108,15 @@ RUN BLENDER_SRC_ROOT=/src BLENDER_DIR=/src/blender BLENDER_LIBDIR=/src/lib-linux
     && BAKU_EDIT_FFMPEG=/src/lib-linux_arm64/ffmpeg \
         bash /src/baku/tools/build-edit-codecs.sh /out/baku-lib/edit
 
-# Blender with Python for the Physika add-on: the same source and libraries,
-# built as the stock headless application (the shim patch is only active under
-# WITH_BAKU_LIB). CPU only: Physika bakes and previews on the CPU.
+# Blender with Python for the Physika add-on: the stock headless application.
+# The shim patch is reverted first: outside WITH_BAKU_LIB it is inert only
+# where it changes no signature, and its Mantaflow changes build without
+# Python only. So Physika runs on stock Blender 5.3.0, which is also what it
+# is tested against. CPU only: Physika bakes and previews on the CPU.
 FROM libbaku AS blender-py
 ARG JOBS
-RUN cmake -S /src/blender -B /src/build-blender-py -G Ninja \
+RUN git -C /src/blender apply --reverse /src/baku/patches/blender-5.3-ba-lib.patch \
+    && cmake -S /src/blender -B /src/build-blender-py -G Ninja \
         -C /src/blender/build_files/cmake/config/blender_headless.cmake \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/out/blender \
@@ -142,11 +145,18 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 # Physika: the engine, the Blender extension and the wheel for linux-arm64
 FROM blender-py AS physika
+# Blender itself runs here (extension build, install), so it needs the system
+# libraries listed in the runtime stage.
+RUN apt update && apt install -y --no-install-recommends \
+        libegl1 libgl1 libgomp1 libice6 libsm6 libx11-6 libxext6 \
+    && apt clean && rm -rf /var/lib/apt/lists/*
 ARG PIP_INDEX_URL
 ARG PHYSIKA_VERSION
 COPY --from=uv-image /usr/local/bin/uv /usr/local/bin/uv
 COPY patches/physika-linux-arm64.patch /tmp/physika-linux-arm64.patch
 # The extension installs into a profile inside the image, not a home directory.
+# The service runs as the host user, while Blender installs the engine
+# owner-executable only, so the profile is opened up after the install.
 ENV BLENDER=/out/blender/blender \
     BLENDER_USER_RESOURCES=/opt/physika/blender-user \
     PATH=/out/blender:${PATH} \
@@ -157,8 +167,9 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     && cd /src/physika && python3 blender/build.py "${PHYSIKA_VERSION}" \
     && uv build --wheel python --out-dir dist \
     && uv venv --python /usr/bin/python3 /opt/physika \
-    && uv pip install --python /opt/physika/bin/python "dist/physika-${PHYSIKA_VERSION}-*.whl" \
-    && /opt/physika/bin/physika install-blender
+    && uv pip install --python /opt/physika/bin/python dist/physika-"${PHYSIKA_VERSION}"-*.whl \
+    && /opt/physika/bin/physika install-blender \
+    && chmod -R a+rwX /opt/physika/blender-user
 
 # Runtime. The NVIDIA Vulkan driver loads glvnd's EGL on init; without libegl1
 # it reports an incompatible driver and only software Vulkan remains (hence no

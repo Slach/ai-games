@@ -55,6 +55,7 @@ class PhysikaRequest(BaseModel):
 
 class BlenderRequest(BaseModel):
     script: str
+    blend: str | None = None
     args: list[str] = []
     timeout_ms: int = Field(default=DEFAULT_TIMEOUT_MS, gt=0, le=MAX_TIMEOUT_MS)
 
@@ -178,17 +179,17 @@ async def physika(request: PhysikaRequest) -> dict:
 async def blender(request: BlenderRequest) -> dict:
     """Run a Python script in the Blender that carries the Physika add-on.
 
-    The script is where Physika effects are declared (``v.fracture`` and
-    friends); ``args`` usually names the ``.blend`` file to open and follows
-    ``--``. The flags are the physika CLI's own: background, no auto-executed
-    scripts, and a failing script fails the process.
+    ``blend`` is the ``.blend`` file to open; ``args`` follow ``--`` and are
+    the script's own. The flags are the physika CLI's own: background, no
+    auto-executed scripts, and a failing script fails the process.
     """
-    check_args(request.args)
+    check_args([*request.args, *([request.blend] if request.blend else [])])
     descriptor, name = tempfile.mkstemp(dir=FILES_ROOT, prefix=".bridge-", suffix=".py")
     with os.fdopen(descriptor, "w") as script:
         script.write(request.script)
     try:
-        argv = [BLENDER_BIN, "-b", "--disable-autoexec", "--python-exit-code", "1",
+        argv = [BLENDER_BIN, "-b", *([request.blend] if request.blend else []),
+                "--disable-autoexec", "--python-exit-code", "1",
                 "--python", name, "--", *request.args]
         logger.info("blender args=%s", " ".join(request.args)[:MAX_LOGGED_ARGS])
         result = await run_cli(argv, None, request.timeout_ms)

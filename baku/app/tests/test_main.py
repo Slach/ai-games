@@ -74,25 +74,28 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(Path(response.json()["stdout"]["cwd"]), self.files)
 
     def post_blender(self, **body):
-        return self.client.post("/blender", json={"script": "print('hi')", **body})
+        return self.client.post("/blender", json={"script": "print('hi')", "blend": "shot.blend", **body})
 
     def test_blender_runs_the_script_from_a_file_in_files(self):
         with patch.object(main, "BLENDER_BIN", str(self.cli)):
-            response = self.post_blender(args=["shot.blend"])
+            response = self.post_blender(args=["--verbose", "2"])
         self.assertEqual(response.status_code, 200, response.text)
         argv = response.json()["stdout"]["argv"]
-        self.assertEqual(argv[:4], ["-b", "--disable-autoexec", "--python-exit-code", "1"])
-        self.assertEqual(argv[4], "--python")
-        self.assertEqual(argv[6:], ["--", "shot.blend"])
-        self.assertEqual(Path(argv[5]).parent, self.files)
+        self.assertEqual(argv[:2], ["-b", "shot.blend"])
+        self.assertEqual(argv[2:4], ["--disable-autoexec", "--python-exit-code"])
+        self.assertEqual(argv[4], "1")
+        self.assertEqual(argv[5], "--python")
+        self.assertEqual(argv[7:], ["--", "--verbose", "2"])
+        self.assertEqual(Path(argv[6]).parent, self.files)
         self.assertEqual(response.json()["stdout"]["script"], "print('hi')")
         self.assertEqual(Path(response.json()["stdout"]["cwd"]), self.files)
         # the script file lives only for the run
-        self.assertFalse(Path(argv[5]).exists())
+        self.assertFalse(Path(argv[6]).exists())
 
     def test_blender_refuses_paths_outside_files(self):
         with patch.object(main, "BLENDER_BIN", str(self.cli)):
-            self.assertEqual(self.post_blender(args=["/etc/x.blend"]).status_code, 422)
+            self.assertEqual(self.post_blender(args=["/etc/x"]).status_code, 422)
+            self.assertEqual(self.post_blender(blend="/etc/x.blend").status_code, 422)
 
     def test_blender_removes_the_script_after_a_timeout(self):
         slow = self.script("slow", "import sys, time\nsys.stdout.write('started')\n"
@@ -101,6 +104,12 @@ class BridgeTest(unittest.TestCase):
             response = self.post_blender(timeout_ms=300)
         self.assertEqual(response.status_code, 504, response.text)
         self.assertEqual(list(self.files.iterdir()), [])
+
+    def test_blender_without_a_blend_file_opens_the_default_scene(self):
+        with patch.object(main, "BLENDER_BIN", str(self.cli)):
+            response = self.post_blender(blend=None)
+        self.assertEqual(response.json()["stdout"]["argv"][:3],
+                         ["-b", "--disable-autoexec", "--python-exit-code"])
 
     def test_session_names_baku_would_refuse(self):
         for session in ("", "-shot", "shot one", "a" * 65, "../shot", "шот"):

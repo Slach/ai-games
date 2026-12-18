@@ -328,14 +328,16 @@ pinned sources:
 
 - `libbaku` — Blender without Python, by baku's own `tools/build-blender.sh`
   over Blender's official `lib/linux_arm64` precompiled libraries;
-- `/opt/blender` — Blender with Python, for the Physika add-on, from the same
-  source tree and libraries;
+- `/opt/blender` — stock Blender with Python, for the Physika add-on, from the
+  same source archive and libraries (the shim patch reverted: it only builds
+  without Python);
 - `ba`, `ba-daemon` — the Rust workspace;
 - `/opt/physika` — the Physika wheel, with `baku/patches/physika-linux-arm64.patch`
   adding the `linux-arm64` target.
 
-The first build takes 1.5–2.5 hours (`docker compose build baku`); later ones
-reuse the layer cache. Pins (`BAKU_COMMIT`, `PHYSIKA_COMMIT`,
+The first build takes about half an hour on the GB10 (`docker compose build
+baku`, 12 jobs); later ones reuse the layer cache. The container runs as the
+host user (`UID`/`GID`), because `ba` insists on owning its shader cache. Pins (`BAKU_COMMIT`, `PHYSIKA_COMMIT`,
 `BLENDER_LIBS_COMMIT`) are `ARG`s at the top of the Dockerfile.
 
 The bridge (`baku/app/main.py`) runs the real CLIs in `/files`, which is
@@ -347,12 +349,17 @@ CLI printed one.
   <args>`. A script for `ba script -` travels in `stdin`.
 - `POST /physika` `{args}` — `physika <args>` (`bake`, `preview`, `doctor`,
   `inspect`; add `--json`).
-- `POST /blender` `{script, args}` — runs the Python script in the Blender that
-  carries the Physika add-on; `args` names the `.blend` to open. This is where
-  Physika effects are declared (`v.fracture`, `v.debris`).
+- `POST /blender` `{script, blend?, args?}` — runs the Python script in the
+  Blender that carries the Physika add-on; `blend` is the `.blend` to open and
+  `args` are the script's own. This is where Physika effects are declared
+  (`v.fracture`, `v.debris`).
 
 Baku edits and renders; Physika bakes what Baku saved. A destruction shot is
-three calls: `/ba` builds the scene and saves `shot.blend`, `/blender` declares
-the fracture and `/physika` bakes `shot.baked.blend`, then `/ba` opens the
-baked file and renders it. Paths outside `/files`, `ba update` and the flags
+`/ba` building the scene and saving `shot.blend`, `/blender` declaring the
+fracture, `/physika` baking `shot.baked.blend`, then `/ba` opening the baked
+file and rendering it. Physika writes the motion to F-curves and leaves the
+rigid body world behind, which Baku's GPU renders refuse as an unbaked cache:
+call `bpy.ops.rigidbody.world_remove()` after `session.open`. A session keeps
+its scene between calls, so start a new shot with `session.reset`.
+`baku/files/cross-pipeline/cross.py` runs the whole loop against the bridge. Paths outside `/files`, `ba update` and the flags
 that move the runtime or the install prefix are refused.
