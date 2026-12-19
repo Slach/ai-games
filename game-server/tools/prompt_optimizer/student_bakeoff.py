@@ -116,7 +116,10 @@ def main() -> None:
     # их оценки у всех судей совпадают.
     results = {model: {uc: {} for uc in use_cases} for model in models}
     for judge_model in judges:
-        judge_lm = make_judge_lm(model=judge_model)
+        # 8192, не дефолтные 1024 (как в narrative_bakeoff): судьи с
+        # неотключаемым thinking (LFM2.5) сжигают бюджет до вердикта и
+        # возвращают пустой text — 40 оценок по 0.0 за ~6 минут.
+        judge_lm = make_judge_lm(model=judge_model, max_tokens=8192)
         preflight_lm(judge_lm)
         for model in models:
             for use_case in use_cases:
