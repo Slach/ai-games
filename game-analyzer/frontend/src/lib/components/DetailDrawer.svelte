@@ -510,6 +510,7 @@
   }
   .backend-llm { background: #1d2f45; color: #7db4ff; }
   .backend-comfyui { background: #2b1f3d; color: #c39bff; }
+  .backend-tts { background: #1d3a30; color: #7fe0a8; }
   .step-kind { color: #e4e7ec; font-weight: 600; }
   .step-model { color: #7d8695; }
   .step-status { text-transform: uppercase; font-size: 11px; }

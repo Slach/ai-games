@@ -14,6 +14,7 @@ import sqlite3
 import sys
 import unittest
 from unittest import mock
+from unittest.mock import AsyncMock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -555,6 +556,166 @@ class DeliverGameOverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(bot.photos), 1)
         kb = bot.photos[0]["reply_markup"]
         self.assertEqual(kb.inline_keyboard[0][0].callback_data, f"gmfb:v:{GAME_ID}:0:finale:up")
+
+
+class _FakeVideoBot(_FakeBot):
+    """Also records send_video calls; can raise from it."""
+
+    def __init__(self):
+        super().__init__()
+        self.videos: list[dict] = []
+        self.video_error: Exception | None = None
+
+    async def send_video(self, chat_id=None, video=None, caption=None, parse_mode=None, supports_streaming=None):
+        if self.video_error is not None:
+            raise self.video_error
+        self.videos.append(
+            {
+                "chat_id": chat_id,
+                "video": video,
+                "caption": caption,
+                "parse_mode": parse_mode,
+                "supports_streaming": supports_streaming,
+            }
+        )
+
+
+def _video_payload(player_id: int, recipients: list[int], part: str = "outcome") -> dict:
+    return {
+        "game_id": GAME_ID,
+        "turn": 4,
+        "part": part,
+        "video_url": "http://game-server:8000/game/turn-video/g1/4/outcome",
+        "recipients": recipients,
+        "language": LANGUAGE_EN,
+        "player_id": player_id,
+    }
+
+
+class DeliverTurnVideoTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        super().setUp()
+        push_server._turn_video_cache.clear()
+        self.addCleanup(push_server._turn_video_cache.clear)
+        push_server._blocked_players.clear()
+
+    async def test_sends_the_downloaded_video_with_the_part_caption(self):
+        bot = _FakeVideoBot()
+        with mock.patch.object(push_server, "_download_image", AsyncMock(return_value=b"MP4")) as download:
+            ok = await push_server._deliver_turn_video(_video_payload(PLAYER_ID, [PLAYER_ID]), bot)
+        self.assertTrue(ok)
+        download.assert_awaited_once_with("http://game-server:8000/game/turn-video/g1/4/outcome", 300)
+        (video,) = bot.videos
+        self.assertEqual(video["chat_id"], PLAYER_ID)
+        self.assertEqual(video["caption"], "🎬 *Turn 4 — outcome video*")
+        self.assertEqual((video["parse_mode"], video["supports_streaming"]), ("Markdown", True))
+        self.assertEqual(video["video"].filename, "turn_4_outcome.mp4")
+        # the last recipient releases the cached bytes
+        self.assertEqual(push_server._turn_video_cache, {})
+
+    async def test_scene_part_uses_its_own_caption(self):
+        bot = _FakeVideoBot()
+        with mock.patch.object(push_server, "_download_image", AsyncMock(return_value=b"MP4")):
+            await push_server._deliver_turn_video(_video_payload(PLAYER_ID, [PLAYER_ID], part="scene"), bot)
+        self.assertEqual(bot.videos[0]["caption"], "🎭 *Turn 4 — crew scene*")
+        self.assertEqual(bot.videos[0]["video"].filename, "turn_4_scene.mp4")
+
+    async def test_video_is_downloaded_once_for_all_recipients(self):
+        bot = _FakeVideoBot()
+        recipients = [101, 102, 103]
+        with mock.patch.object(push_server, "_download_image", AsyncMock(return_value=b"MP4")) as download:
+            for player_id in recipients[:2]:
+                self.assertTrue(await push_server._deliver_turn_video(_video_payload(player_id, recipients), bot))
+            self.assertEqual(len(push_server._turn_video_cache), 1)
+            self.assertTrue(await push_server._deliver_turn_video(_video_payload(recipients[2], recipients), bot))
+        self.assertEqual(download.await_count, 1)
+        self.assertEqual([v["chat_id"] for v in bot.videos], recipients)
+        self.assertEqual(push_server._turn_video_cache, {})
+
+    async def test_oversized_video_is_not_sent(self):
+        bot = _FakeVideoBot()
+        big = b"x" * (push_server.TURN_VIDEO_MAX_BYTES + 1)
+        with mock.patch.object(push_server, "_download_image", AsyncMock(return_value=big)):
+            ok = await push_server._deliver_turn_video(_video_payload(PLAYER_ID, [PLAYER_ID]), bot)
+        self.assertTrue(ok)
+        self.assertEqual(bot.videos, [])
+        self.assertEqual(push_server._turn_video_cache, {})
+
+    async def test_download_failure_is_retried_later(self):
+        bot = _FakeVideoBot()
+        with mock.patch.object(push_server, "_download_image", AsyncMock(return_value=None)):
+            ok = await push_server._deliver_turn_video(_video_payload(PLAYER_ID, [PLAYER_ID]), bot)
+        self.assertFalse(ok)
+        self.assertEqual(bot.videos, [])
+        self.assertEqual(push_server._turn_video_cache, {})
+
+    async def test_blocked_player_auto_kicks(self):
+        bot = _FakeVideoBot()
+        bot.video_error = TelegramBadRequest(method="send_video", message="Bad Request: USER_IS_BLOCKED")
+        with mock.patch.object(push_server, "_download_image", AsyncMock(return_value=b"MP4")), \
+             mock.patch.object(push_server, "_auto_kick_blocked_player", AsyncMock()) as kick:
+            ok = await push_server._deliver_turn_video(_video_payload(PLAYER_ID, [PLAYER_ID]), bot)
+        self.assertTrue(ok)
+        for _ in range(3):
+            await asyncio.sleep(0)
+        kick.assert_awaited_once_with(PLAYER_ID)
+
+    async def test_payload_without_a_url_is_ignored(self):
+        bot = _FakeVideoBot()
+        payload = _video_payload(PLAYER_ID, [PLAYER_ID])
+        payload.pop("video_url")
+        self.assertTrue(await push_server._deliver_turn_video(payload, bot))
+        self.assertEqual(bot.videos, [])
+
+
+class TurnVideoHandlerTests(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        init_db(DB_PATH)
+
+    async def _post(self, body: bytes):
+        app = web.Application()
+        app.router.add_post("/push/turn-video", push_server.handle_push_turn_video)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(
+                    f"http://127.0.0.1:{port}/push/turn-video", data=body,
+                    headers={"Content-Type": "application/json"},
+                ) as resp:
+                    return resp.status, await resp.json()
+        finally:
+            await runner.cleanup()
+
+    async def test_one_queue_row_per_recipient(self):
+        recipients = [987301, 987302]
+        status, data = await self._post(json.dumps({
+            "game_id": GAME_ID, "turn": 4, "part": "scene", "video_url": "http://x/v.mp4",
+            "recipients": recipients, "language": LANGUAGE_EN,
+        }).encode())
+        self.assertEqual((status, data), (200, {"status": "ok", "queued": 2}))
+        rows = sorted(
+            (r for r in get_pending_push_messages(DB_PATH) if r["player_id"] in recipients),
+            key=lambda r: r["player_id"],
+        )
+        self.assertEqual([r["push_type"] for r in rows], ["turn_video", "turn_video"])
+        payloads = [json.loads(r["payload"]) for r in rows]
+        self.assertEqual([p["player_id"] for p in payloads], recipients)
+        # every row keeps the whole recipient list: the last one frees the video
+        self.assertEqual(payloads[0]["recipients"], recipients)
+
+    async def test_incomplete_payload_rejected(self):
+        base = {"game_id": GAME_ID, "turn": 4, "part": "scene", "video_url": "http://x/v.mp4",
+                "recipients": [987303], "language": LANGUAGE_EN}
+        for field, value in (("recipients", []), ("part", "bloopers"), ("video_url", ""), ("turn", None)):
+            with self.subTest(field=field, value=value):
+                status, data = await self._post(json.dumps({**base, field: value}).encode())
+                self.assertEqual(status, 400)
+                self.assertEqual(data["status"], "error")
 
 
 if __name__ == "__main__":

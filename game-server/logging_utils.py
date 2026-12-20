@@ -61,6 +61,10 @@ KIND_STAGES: dict[str, str] = {
     "player_death": "outcome",
     "game_over_outcome": "finale",
     "finale": "finale",
+    "voice_design": "turn",
+    "voice_scene": "turn",
+    "turn_storyboard": "outcome",
+    "voice_outcome": "outcome",
 }
 
 
@@ -167,7 +171,7 @@ def extract_event_meta(backend: str, log_type: str, content: str) -> dict[str, s
             meta["finish_reason"] = headers.get("Finish reason", "")
             meta["usage"] = headers.get("Usage", "")
             meta["status"] = "fallback" if "=== FALLBACK ===" in content else "ok"
-    else:
+    elif backend == "comfyui":
         meta["model"] = headers.get("Model", "")
         if log_type == "request":
             parts = []
@@ -181,6 +185,15 @@ def extract_event_meta(backend: str, log_type: str, content: str) -> dict[str, s
         else:
             meta["image_url"] = headers.get("URL", "")
             meta["status"] = "ok" if meta["image_url"] else "error"
+    elif backend == "tts":
+        # TTS answers carry the audio inline, so a response has no URL to
+        # look for — its "Status" header says whether the lines were spoken.
+        meta["model"] = headers.get("Model", "")
+        if log_type == "request":
+            if "Lines" in headers:
+                meta["params"] = f"lines={headers['Lines']}"
+        else:
+            meta["status"] = "ok" if headers.get("Status") == "ok" else "error"
     return meta
 
 
@@ -243,6 +256,37 @@ def _record_event(
         )
 
 
+def _write_log(
+    backend: str,
+    *,
+    game_id: str,
+    player_id: str,
+    turn: str,
+    kind: str,
+    log_type: str,
+    content: str,
+) -> None:
+    stem = _build_log_stem(game_id, player_id, turn, kind, backend)
+    filename = f"{stem}_{log_type}.log"
+    filepath = os.path.join(_ensure_logs_dir(), filename)
+    try:
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.write(content)
+        logger.debug("Detailed %s %s written to %s", backend, log_type, filepath)
+    except OSError:
+        logger.warning("Failed to write %s %s log to %s", backend, log_type, filepath, exc_info=True)
+    _record_event(
+        backend=backend,
+        stem=stem,
+        game_id=game_id,
+        player_id=player_id,
+        turn=turn,
+        kind=kind,
+        log_type=log_type,
+        content=content,
+    )
+
+
 def write_llm_log(
     *,
     game_id: str,
@@ -257,29 +301,15 @@ def write_llm_log(
     Args:
         game_id: Game identifier (or "none")
         player_id: Player identifier (or empty string if none)
-        turn: Turn number (e.g. "1", "2")
+        turn: Turn number (e.g., "1", "2")
         kind: Call type descriptor (e.g., "player_briefing")
         log_type: "request" or "response"
         content: Full text content to write
     """
-    stem = _build_log_stem(game_id, player_id, turn, kind, "llm")
-    filename = f"{stem}_{log_type}.log"
-    filepath = os.path.join(_ensure_logs_dir(), filename)
-    try:
-        with open(filepath, "w", encoding="utf-8") as f:
-            f.write(content)
-        logger.debug("Detailed LLM %s written to %s", log_type, filepath)
-    except OSError:
-        logger.warning("Failed to write LLM %s log to %s", log_type, filepath, exc_info=True)
-    _record_event(
-        backend="llm",
-        stem=stem,
-        game_id=game_id,
-        player_id=player_id,
-        turn=turn,
-        kind=kind,
-        log_type=log_type,
-        content=content,
+    _write_log(
+        "llm",
+        game_id=game_id, player_id=player_id, turn=turn, kind=kind,
+        log_type=log_type, content=content,
     )
 
 
@@ -297,27 +327,39 @@ def write_comfyui_log(
     Args:
         game_id: Game identifier (or "none")
         player_id: Player identifier (or empty string if none)
-        turn: Turn number (e.g. "1", "2")
+        turn: Turn number (e.g., "1", "2")
         kind: Call type descriptor (e.g., "avatar", "scene")
         log_type: "request" or "response"
         content: Full text content to write
     """
-    stem = _build_log_stem(game_id, player_id, turn, kind, "comfyui")
-    filename = f"{stem}_{log_type}.log"
-    filepath = os.path.join(_ensure_logs_dir(), filename)
-    try:
-        with open(filepath, "w", encoding="utf-8") as f:
-            f.write(content)
-        logger.debug("Detailed ComfyUI %s written to %s", log_type, filepath)
-    except OSError:
-        logger.warning("Failed to write ComfyUI %s log to %s", log_type, filepath, exc_info=True)
-    _record_event(
-        backend="comfyui",
-        stem=stem,
-        game_id=game_id,
-        player_id=player_id,
-        turn=turn,
-        kind=kind,
-        log_type=log_type,
-        content=content,
+    _write_log(
+        "comfyui",
+        game_id=game_id, player_id=player_id, turn=turn, kind=kind,
+        log_type=log_type, content=content,
+    )
+
+
+def write_tts_log(
+    *,
+    game_id: str,
+    player_id: str,
+    turn: str,
+    kind: str,
+    log_type: str,
+    content: str,
+) -> None:
+    """Write full TTS service request or response to a dedicated log file.
+
+    Args:
+        game_id: Game identifier (or "none")
+        player_id: Participant identifier the voice belongs to (or empty if none)
+        turn: Turn number (e.g., "1", "2")
+        kind: Call type descriptor ("voice_design", "voice_scene", "voice_outcome")
+        log_type: "request" or "response"
+        content: Full text content to write
+    """
+    _write_log(
+        "tts",
+        game_id=game_id, player_id=player_id, turn=turn, kind=kind,
+        log_type=log_type, content=content,
     )

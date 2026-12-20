@@ -1,0 +1,16 @@
+# Dependencies of qwen-tts==0.1.1, spelled out because the package itself is
+# installed with --no-deps: its own list drags in gradio (demo UI only) and
+# re-resolves torch/torchaudio, which must stay on the nightly cu130 build
+# installed in the Dockerfile.
+transformers==4.57.3
+accelerate==1.12.0
+einops
+librosa
+soundfile
+# Imported when qwen_tts is loaded (25Hz tokenizer module), not used for the
+# 12Hz models.
+onnxruntime
+sox
+
+fastapi
+uvicorn

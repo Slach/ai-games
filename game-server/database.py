@@ -308,6 +308,19 @@ MIGRATIONS: list[tuple[int, str]] = [
         # [tag]-bound, rationale added nothing measurable).
         "ALTER TABLE player_briefings DROP COLUMN choice_rationale;",
     ),
+    (
+        31,
+        # Turn videos. character_image_url: the per-player portrait used to
+        # live only in the in-memory briefing dict, but the video builder
+        # reads it from the DB long after the briefing was pushed. voice_ref:
+        # id of a character's Qwen3-TTS reference clip (designed once, cloned
+        # for every line afterwards) on both profile tables.
+        """
+        ALTER TABLE player_briefings ADD COLUMN character_image_url TEXT DEFAULT NULL;
+        ALTER TABLE player_profiles ADD COLUMN voice_ref TEXT DEFAULT NULL;
+        ALTER TABLE npc_profiles ADD COLUMN voice_ref TEXT DEFAULT NULL;
+        """.strip(),
+    ),
 ]
 
 SHIP_ROLE_KEYS = SHIP_ROLES_KEYS
@@ -981,6 +994,7 @@ def get_player_profile(player_id: int) -> dict[str, Any] | None:
         "is_spectator": bool(row["is_spectator"]) if row["is_spectator"] is not None else False,
         "player_name": row["player_name"],
         "wound_severity": row["wound_severity"],
+        "voice_ref": row["voice_ref"],
     }
 
 
@@ -1938,6 +1952,7 @@ def get_npc_profile(npc_key: str) -> dict[str, Any] | None:
         "created_at": row["created_at"],
         "wound_severity": row["wound_severity"],
         "loyalty": row["loyalty"],
+        "voice_ref": row["voice_ref"],
     }
 
 
@@ -1966,6 +1981,7 @@ def get_all_active_npcs(game_id: str) -> list[dict[str, Any]]:
             "is_active": bool(row["is_active"]),
             "replaces_player_id": row["replaces_player_id"],
             "created_at": row["created_at"],
+            "voice_ref": row["voice_ref"],
         }
         for row in rows
     ]
@@ -1995,6 +2011,7 @@ def get_all_npcs(game_id: str) -> list[dict[str, Any]]:
             "game_id": row["game_id"],
             "is_active": bool(row["is_active"]),
             "replaces_player_id": row["replaces_player_id"],
+            "voice_ref": row["voice_ref"],
         }
         for row in rows
     ]
@@ -2280,6 +2297,7 @@ def _briefing_row_to_dict(row) -> dict[str, Any]:
         "selected_action_id": row["selected_action_id"],
         "consequence_result": _safe_json_loads(row["consequence_result"], {}),
         "chosen_action_url": row["chosen_action_url"],
+        "character_image_url": row["character_image_url"] if "character_image_url" in row.keys() else None,
         "personal_title": row["personal_title"] if "personal_title" in row.keys() else "",
         "image_prompt": row["image_prompt"] if "image_prompt" in row.keys() else "",
         "created_at": row["created_at"],
@@ -2364,6 +2382,48 @@ def update_briefing_chosen_action_url(briefing_id: int, chosen_action_url: str |
     cursor.execute(
         "UPDATE player_briefings SET chosen_action_url = ? WHERE id = ?",
         (chosen_action_url, briefing_id),
+    )
+    updated = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return updated
+
+
+def update_briefing_character_image_url(briefing_id: int, character_image_url: str) -> bool:
+    """Store the portrait generated for a player's briefing (used by turn videos)."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE player_briefings SET character_image_url = ? WHERE id = ?",
+        (character_image_url, briefing_id),
+    )
+    updated = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return updated
+
+
+def update_player_voice_ref(player_id: int, voice_ref: str) -> bool:
+    """Store the TTS voice id designed for a player's character."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE player_profiles SET voice_ref = ? WHERE player_id = ?",
+        (voice_ref, player_id),
+    )
+    updated = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return updated
+
+
+def update_npc_voice_ref(npc_key: str, voice_ref: str) -> bool:
+    """Store the TTS voice id designed for an NPC."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE npc_profiles SET voice_ref = ? WHERE npc_key = ?",
+        (voice_ref, npc_key),
     )
     updated = cursor.rowcount > 0
     conn.commit()

@@ -280,12 +280,13 @@ cd game-server && ../.venv/bin/python -m unittest discover -s tests
 - [x] SQLite persistence with migration system
 - [x] Docker Compose deployment
 - [x] Admin commands (/start_game, /continue_game, /kick)
+- [x] Voice generation for characters (Qwen3-TTS `tts` service: designed voice per character, cloned for every line)
+- [x] Turn videos (the turn's pictures as a slideshow with camera moves; dialogue voiced, actions captioned)
 
 ### Planned ⏳
 
 - [ ] Video generation (ComfyUI Lightx2v workflow)
 - [ ] 3D scene generation (ComfyUI TRELLIS2 workflow)
-- [ ] Voice generation for NPCs (ComfyUI ChatterBox)
 - [ ] Multiple parallel game instances
 - [ ] Analytics and player engagement tracking
 - [ ] Performance optimization for content generation

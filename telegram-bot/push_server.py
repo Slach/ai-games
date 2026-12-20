@@ -46,6 +46,7 @@ from language import (
     get_push_outcome,
     get_spectator,
     get_turn_reminder,
+    get_turn_video,
 )
 from retry import call_with_retry
 
@@ -618,6 +619,96 @@ async def _deliver_player_action(
     finally:
         if event_key in _pending_action_events:
             _pending_action_events[event_key].set()
+
+
+# Bytes of the videos downloaded for one push, keyed by (game, turn, part):
+# every player of a turn gets the same file and the queue delivers to the
+# players one row at a time.
+_turn_video_cache: dict[tuple[str, Any, str], bytes] = {}
+
+# Telegram accepts files of up to 50 MB from a bot; leave room for the request
+# overhead.
+TURN_VIDEO_MAX_BYTES = 48 * 1024 * 1024
+
+
+async def _load_turn_video(game_id: str, turn: Any, part: str, url: str) -> bytes | None:
+    """The video's bytes, None when it is too large for Telegram."""
+    key = (game_id, turn, part)
+    if key not in _turn_video_cache:
+        data = await _download_image(url, 300)
+        if data is None:
+            raise RuntimeError(f"Could not download the turn video {url}")
+        if len(data) > TURN_VIDEO_MAX_BYTES:
+            logger.warning(
+                "[PUSH_VIDEO] Turn video %s is %d bytes — over Telegram's 50 MB limit, not sending",
+                url,
+                len(data),
+            )
+            return None
+        _turn_video_cache[key] = data
+    return _turn_video_cache[key]
+
+
+async def _deliver_turn_video(
+    payload: dict[str, Any],
+    bot: Bot,
+) -> bool:
+    """Deliver a /push/turn-video message: the rendered video to one player."""
+    player_id = payload.get("player_id")
+    turn = payload.get("turn")
+    game_id = payload.get("game_id", "")
+    part = payload.get("part")
+    video_url = payload.get("video_url")
+    recipients = payload.get("recipients") or []
+    language = payload.get("language", LANGUAGE_RU)
+
+    if not player_id or not turn or not video_url or not game_id:
+        return True
+
+    key = (game_id, turn, part)
+    try:
+        data = await _load_turn_video(game_id, turn, part, video_url)
+        if data is None:
+            return True
+        caption = get_turn_video(language)[f"{part}_caption"].format(turn=turn)
+        await call_with_retry(
+            lambda: bot.send_video(
+                chat_id=player_id,
+                video=BufferedInputFile(data, filename=f"turn_{turn}_{part}.mp4"),
+                caption=caption,
+                parse_mode="Markdown",
+                supports_streaming=True,
+            )
+        , max_retries=3, base_delay=1.0, max_delay=10.0)
+        return True
+    except TelegramBadRequest as e:
+        if "USER_IS_BLOCKED" in str(e):
+            logger.warning(
+                "[PUSH_VIDEO] Player %d blocked the bot, auto-kicking",
+                player_id,
+            )
+            asyncio.create_task(_auto_kick_blocked_player(player_id))
+            return True
+        logger.error(
+            "[PUSH_VIDEO] TelegramBadRequest for player %d turn %s: %s",
+            player_id,
+            turn,
+            e,
+            exc_info=True,
+        )
+        return False
+    except Exception as _:
+        logger.error(
+            "[PUSH_VIDEO] Unexpected error for player %d turn %s",
+            player_id,
+            turn,
+            exc_info=True,
+        )
+        return False
+    finally:
+        # the last recipient of the push releases the cached bytes
+        if recipients and player_id == recipients[-1]:
+            _turn_video_cache.pop(key, None)
 
 
 async def _deliver_player_death(
@@ -1775,6 +1866,7 @@ _DELIVER_FNS = {
     "action": _deliver_player_action,
     "player_death": _deliver_player_death,
     "outcome": _deliver_outcome,
+    "turn_video": _deliver_turn_video,
     "gm_notification": _deliver_gm_notification,
     "gm_text_review": _deliver_gm_text_review,
     "game_over": _deliver_game_over,
@@ -2188,6 +2280,46 @@ async def handle_push_outcome(request: web.Request) -> web.Response:
     return web.json_response({"status": "ok", "queued": inserted})
 
 
+async def handle_push_turn_video(request: web.Request) -> web.Response:
+    """Handle POST /push/turn-video — save to push_queue, return immediately."""
+    try:
+        payload = await request.json()
+    except Exception as e:
+        return web.json_response({"status": "error", "message": f"Invalid JSON: {e}"}, status=400)
+
+    turn = payload.get("turn")
+    game_id = payload.get("game_id")
+    recipients = payload.get("recipients", [])
+    part = payload.get("part")
+
+    if not turn or not game_id or not recipients or part not in ("scene", "outcome") or not payload.get("video_url"):
+        return web.json_response(
+            {"status": "error", "message": "Missing turn, game_id, recipients, video_url or a valid part"},
+            status=400,
+        )
+
+    # One row per player, each with its own player_id — the same per-player
+    # payload pattern as the outcome push.
+    for player_id in recipients:
+        insert_push_message(
+            player_id=player_id,
+            push_type="turn_video",
+            payload=json.dumps({**payload, "player_id": player_id}, ensure_ascii=False),
+            turn=turn,
+            game_id=game_id,
+            db_path=DB_PATH,
+        )
+
+    logger.info(
+        "[PUSH_VIDEO] Queued %s video for turn %s, game %s for %d players",
+        part,
+        turn,
+        game_id,
+        len(recipients),
+    )
+    return web.json_response({"status": "ok", "queued": len(recipients)})
+
+
 async def handle_gm_notification(request: web.Request) -> web.Response:
     """Handle POST /push/gm-notification — save to push_queue, return immediately."""
     try:
@@ -2540,6 +2672,7 @@ async def start_push_server(
     app.router.add_post("/push/player-action", handle_push_player_chosen_action)
     app.router.add_post("/push/player-death", handle_push_player_death)
     app.router.add_post("/push/outcome", handle_push_outcome)
+    app.router.add_post("/push/turn-video", handle_push_turn_video)
     app.router.add_post("/push/game-over", handle_push_game_over)
     app.router.add_post("/push/game-summary", handle_push_game_summary)
     app.router.add_post("/push/gm-notification", handle_gm_notification)

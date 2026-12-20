@@ -96,6 +96,46 @@ services:
               count: all
               capabilities: [gpu]
 
+  # TTS - Qwen3-TTS speech service for the turn videos (voice design + voice
+  # cloning). Its own image and Python environment: qwen-tts pins
+  # transformers==4.57.3, which must not leak into the ComfyUI environment.
+  # Models are pulled into the shared HF cache on the first start (about 9 GB,
+  # hence the long start_period); designed voices live in ./tts/voices.
+  # game-server deliberately does not wait for this service: a video is
+  # optional, and a TTS outage must not stop the game.
+  tts:
+    image: tts:spark-full
+    build:
+      dockerfile: Dockerfile.spark
+      context: tts/
+    # writes into the host-owned HF cache and voices volume as the host user
+    user: "${UID:-1000}:${GID:-1000}"
+    ports:
+      - "127.0.0.1:8095:8095"
+    environment:
+      - HF_HOME=/root/.cache/huggingface
+      - HF_XET_HIGH_PERFORMANCE=1
+      - PYTHONDONTWRITEBYTECODE=1
+    volumes:
+      - ${HOME}/.cache/huggingface:/root/.cache/huggingface
+      - ./tts/voices/:/voices
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8095/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30m
+    networks:
+      - spark-network
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
   # Game Server API - FastAPI service for game orchestration
   game-server:
     image: game-server:spark-full
@@ -112,6 +152,8 @@ services:
       - LLM_DECISION_MODEL=${LLM_DECISION_MODEL:-LiquidAI/d1-2B}
       - LLM_MAX_TOKENS=${LLM_MAX_TOKENS:-32768}
       - COMFYUI_URL=${COMFYUI_URL:-http://comfyui:8188}
+      # Qwen3-TTS speech service (turn videos)
+      - TTS_URL=${TTS_URL:-http://tts:8095}
       - COMFYUI_TXT2IMG_MODEL=${COMFYUI_TXT2IMG_MODEL:-flux3_klein_nvfp4}
       - COMFYUI_AVATAR_MODEL=${COMFYUI_AVATAR_MODEL:-}
       - COMFYUI_EDIT_MODEL=${COMFYUI_EDIT_MODEL:-qwen_image_edit_2_1_viggle_turbo}

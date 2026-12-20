@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1-labs
+ARG UBUNTU_VERSION=24.04
+ARG CUDA_VERSION=13.3.1
+
+FROM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu${UBUNTU_VERSION}
+
+RUN apt update && apt install -y \
+    python3 \
+    python3-venv \
+    curl \
+    && apt autoremove && apt clean && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+RUN python3 -m venv /opt/tts/.venv
+
+# PyTorch nightly with CUDA 13.0 (ARM64) — same index order and reasoning as
+# comfyui/Dockerfile.spark: the GB10 (sm_121) kernels only exist in the
+# nightly cu130 builds, and files.pythonhosted.org is throttled on this
+# network, so PyPI comes from the Aliyun mirror.
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    /opt/tts/.venv/bin/pip install --upgrade pip \
+    --index-url https://mirrors.aliyun.com/pypi/simple/ && \
+    /opt/tts/.venv/bin/pip install --timeout 60 --retries 10 --resume-retries 10 \
+    torch torchaudio \
+    --index-url https://pypi.nvidia.com \
+    --extra-index-url https://download.pytorch.org/whl/nightly/cu130
+
+COPY requirements.txt .
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    /opt/tts/.venv/bin/pip install --timeout 60 --retries 10 --resume-retries 10 \
+    --index-url https://mirrors.aliyun.com/pypi/simple/ \
+    -r requirements.txt && \
+    /opt/tts/.venv/bin/pip install --timeout 60 --retries 10 --resume-retries 10 \
+    --no-deps --index-url https://mirrors.aliyun.com/pypi/simple/ \
+    qwen-tts==0.1.1
+
+# The HF cache is mounted under /root (shared with comfyui); the runtime user
+# comes from compose's user: field and needs to traverse /root to reach it.
+RUN chmod a+rx /root && mkdir -p /voices && chmod a+rwX /voices
+
+COPY . .
+
+EXPOSE 8095
+
+CMD ["/opt/tts/.venv/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8095"]

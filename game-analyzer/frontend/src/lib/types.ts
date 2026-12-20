@@ -67,7 +67,7 @@ export interface EditInputs {
 
 export interface ChainStep {
   event_id: number;
-  backend: 'llm' | 'comfyui';
+  backend: 'llm' | 'comfyui' | 'tts';
   kind: string;
   stage: string;
   model: string;

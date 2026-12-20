@@ -1067,6 +1067,151 @@ def build_crew_dialogue_prompts(
     return system, user
 
 
+# ── Turn storyboard (outcome video) ────────────────────────────────
+
+
+def _storyboard_outcome_block(language: str, outcome: dict[str, Any]) -> str:
+    """The turn's outcome as plain bullet lines for the storyboard prompt."""
+    ru = language == LANGUAGE_RU
+    lines = []
+    narrative = outcome.get("outcome_narrative") or outcome.get("outcome_text") or ""
+    lines.append(f"Исход: {narrative}" if ru else f"Outcome: {narrative}")
+    personal = outcome.get("personal_outcomes") or []
+    if personal:
+        lines.append("Личные итоги:" if ru else "Personal outcomes:")
+        for entry in personal:
+            lines.append(f"- {entry.get('character_name', '')} ({entry.get('role', '')}): {entry.get('outcome_text', '')}")
+    dead = outcome.get("dead_crew_members") or []
+    if dead:
+        lines.append("Погибли:" if ru else "Dead:")
+        for entry in dead:
+            # "name" is added by the caller from the roster; entity_id is the fallback
+            lines.append(f"- {entry.get('name') or entry.get('entity_id', '')}: {entry.get('cause', '')}")
+    injured = outcome.get("crew_injured") or []
+    if injured:
+        lines.append("Ранены:" if ru else "Injured:")
+        for entry in injured:
+            lines.append(f"- {entry.get('name') or entry.get('entity_id', '')}: {entry.get('severity', '')}")
+    hook = outcome.get("next_turn_hook") or ""
+    if hook:
+        lines.append(f"Зацепка на следующий ход: {hook}" if ru else f"Next turn hook: {hook}")
+    return "\n".join(lines)
+
+
+def build_turn_storyboard_prompts(
+    language: str,
+    outcome: dict[str, Any],
+    shots_catalog: list[dict[str, str]],
+    cast: list[dict[str, str]],
+    errors: list[str] | None = None,
+) -> tuple[str, str]:
+    """Build system and user prompts for the outcome video storyboard.
+
+    The pictures already exist; the model only decides which picture each shot
+    shows, the camera framing, and what the characters say out loud (voiced by
+    TTS) versus what is only captioned on screen (actions, never voiced).
+
+    Args:
+        outcome: The turn's combined outcome dict.
+        shots_catalog: Available shots as ``{"key", "subject", "desc"}`` —
+            ``subject`` is the character name for single-character pictures,
+            empty for shared ones.
+        cast: Speakers as ``{"name", "role", "personality"}``.
+        errors: Validation errors of a previous answer; when given, the user
+            prompt ends with a request to fix exactly these.
+
+    Returns:
+        (system_prompt, user_prompt) for a ``{"shots": [...]}`` answer.
+    """
+    shots_block = "\n".join(f"- {s['key']} — {s['desc']}" for s in shots_catalog)
+    cast_block = "\n".join(
+        f"- {m['name']} — {m['role']} ({m['personality']})" for m in cast
+    )
+    outcome_block = _storyboard_outcome_block(language, outcome)
+
+    if language == LANGUAGE_RU:
+        system = (
+            "Ты — режиссёр статичного видеоролика (motion comic) по итогам хода "
+            "космической игры в стиле Star Trek. Картинки уже нарисованы; твоя "
+            "работа — разбить результат хода на кадры и написать то, что персонажи "
+            "говорят вслух. Реплики озвучивает синтезатор речи: в них только чистая "
+            "устная речь — без ремарок в скобках, без имени говорящего, без описаний "
+            "интонации."
+        )
+        user = (
+            "Что произошло в ходе:\n"
+            f"{outcome_block}\n\n"
+            "Доступные кадры (ключ — что на кадре):\n"
+            f"{shots_block}\n\n"
+            "Персонажи (имя — роль, характер):\n"
+            f"{cast_block}\n\n"
+            "Правила раскадровки:\n"
+            "1. Начни с кадра outcome на общем плане — покажи результат, затем переходи к персонажам.\n"
+            "2. framing — план камеры: wide — общий план (только для outcome и scene); "
+            "medium — средний план персонажа; close_up — крупный план персонажа.\n"
+            "3. lines — то, что персонажи произносят: от первого лица, 1–2 предложения, "
+            "в характере, реакция на произошедшее. Говорящий — точное имя из списка "
+            "персонажей. В кадре 0–3 реплики.\n"
+            "4. caption — действие или событие третьим лицом, до 140 знаков: показывается "
+            "субтитром и НЕ озвучивается. Пустая строка, если подпись не нужна.\n"
+            "5. image — точный ключ из списка доступных кадров. Кадр одного персонажа "
+            "(portrait:, action:) — только когда говорит или действует этот персонаж.\n"
+            "6. Всего 6–14 кадров. В каждом кадре есть реплика или подпись.\n\n"
+            "Возвращай JSON: объект со списком 'shots', каждый элемент "
+            "{'image': <ключ>, 'framing': 'wide' | 'medium' | 'close_up', "
+            "'caption': <подпись или \"\">, 'lines': [{'speaker': <имя>, 'text': <реплика>}]}. "
+            "Всё на русском языке."
+        )
+    else:
+        system = (
+            "You are the director of a slideshow-style video (motion comic) for the "
+            "outcome of a Star Trek-style space game turn. The pictures already exist; "
+            "your job is to break the outcome into shots and write what the characters "
+            "say out loud. A speech synthesizer voices the lines: they contain plain "
+            "spoken text only — no stage directions in brackets, no speaker names, no "
+            "descriptions of tone."
+        )
+        user = (
+            "What happened this turn:\n"
+            f"{outcome_block}\n\n"
+            "Available shots (key — what the picture shows):\n"
+            f"{shots_block}\n\n"
+            "Characters (name — role, personality):\n"
+            f"{cast_block}\n\n"
+            "Storyboard rules:\n"
+            "1. Start with the outcome shot on a wide framing — show the result, then cut to the characters.\n"
+            "2. framing — camera framing: wide = wide shot (outcome and scene only); "
+            "medium = medium shot of a character; close_up = close-up of a character.\n"
+            "3. lines — what the characters say: first person, 1-2 sentences, in character, "
+            "a reaction to what happened. The speaker is an exact name from the character "
+            "list. 0-3 lines per shot.\n"
+            "4. caption — an action or event in third person, up to 140 characters: shown "
+            "as a subtitle and NOT voiced. Empty string when no caption is needed.\n"
+            "5. image — an exact key from the available shots. A single-character picture "
+            "(portrait:, action:) only while that character is speaking or acting.\n"
+            "6. 6-14 shots in total. Every shot has a line or a caption.\n\n"
+            "Return JSON: an object with a 'shots' array, each element "
+            "{'image': <key>, 'framing': 'wide' | 'medium' | 'close_up', "
+            "'caption': <caption or \"\">, 'lines': [{'speaker': <name>, 'text': <line>}]}. "
+            "Respond in English."
+        )
+
+    if errors:
+        if language == LANGUAGE_RU:
+            user += (
+                "\n\nПредыдущий ответ не прошёл проверку:\n"
+                + "\n".join(f"- {e}" for e in errors)
+                + "\nИсправь ровно эти ошибки, остальное не меняй."
+            )
+        else:
+            user += (
+                "\n\nThe previous answer failed validation:\n"
+                + "\n".join(f"- {e}" for e in errors)
+                + "\nFix exactly these errors and keep everything else."
+            )
+    return system, user
+
+
 # ── Content prompt lang note ───────────────────────────────────────
 
 

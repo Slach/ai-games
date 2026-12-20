@@ -869,6 +869,25 @@ def get_push_outcome(language: str):
     return PUSH_OUTCOME.get(language, PUSH_OUTCOME[LANGUAGE_RU])
 
 
+# Captions of the turn videos. The key is "<part>_caption": "scene" (turn
+# start) or "outcome" (turn end).
+TURN_VIDEO = {
+    LANGUAGE_RU: {
+        "scene_caption": "🎭 *Ход {turn} — сцена экипажа*",
+        "outcome_caption": "🎬 *Ход {turn} — итоги на видео*",
+    },
+    LANGUAGE_EN: {
+        "scene_caption": "🎭 *Turn {turn} — crew scene*",
+        "outcome_caption": "🎬 *Turn {turn} — outcome video*",
+    },
+}
+
+
+def get_turn_video(language: str):
+    """Get turn video captions for a specific language"""
+    return TURN_VIDEO.get(language, TURN_VIDEO[LANGUAGE_RU])
+
+
 def get_spectator(language: str):
     """Get spectator/dead player messages for a specific language"""
     return SPECTATOR.get(language, SPECTATOR[LANGUAGE_RU])

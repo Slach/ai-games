@@ -410,6 +410,45 @@ class TestGraphBuilder(unittest.TestCase):
         self.assertIn(f"choice:{GID}:1:p111", upstream_ids)
         self.assertIn(f"player:{GID}:111", upstream_ids)
 
+    def test_turn_video_events_attach_to_their_nodes(self):
+        import node_detail
+
+        # (kind, stage, backend, player_id, turn)
+        events = [
+            ("voice_outcome", "outcome", "tts", "", 1),
+            ("turn_storyboard", "outcome", "llm", "", 1),
+            ("voice_scene", "turn", "tts", "", 1),
+            ("voice_design", "turn", "tts", "111", 1),
+        ]
+        conn = sqlite3.connect(config.GAME_SERVER_DB)
+        for kind, stage, backend, player_id, turn in events:
+            cursor = conn.execute(
+                "INSERT INTO generation_events (log_file, game_id, player_id, turn, kind, stage, backend, status, attempts) "
+                "VALUES (?,?,?,?,?,?,?,'ok',1)",
+                (f"game_{GID}_player_{player_id or 'none'}_turn{turn}_{kind}_{backend}",
+                 GID, player_id, turn, kind, stage, backend),
+            )
+            conn.execute(
+                "INSERT INTO generation_events_fts(rowid, content) VALUES (?, ?)", (cursor.lastrowid, ""),
+            )
+        conn.commit()
+        conn.close()
+        self.graph_builder._graph_cache.clear()
+
+        def kinds(node_id):
+            detail = node_detail.get_node_detail(GID, node_id)
+            self.assertIsNotNone(detail, node_id)
+            return {(s["backend"], s["kind"]) for s in detail["chain"]}
+
+        # the outcome video's storyboard and lines sit on the outcome node, the
+        # scene video's lines on the dialogue node, a designed voice on the
+        # speaker's briefing node
+        self.assertIn(("tts", "voice_outcome"), kinds(f"outcome:{GID}:1"))
+        self.assertIn(("llm", "turn_storyboard"), kinds(f"outcome:{GID}:1"))
+        self.assertIn(("tts", "voice_scene"), kinds(f"dialogue:{GID}:1"))
+        self.assertIn(("tts", "voice_design"), kinds(f"brief:{GID}:1:p111"))
+        self.assertNotIn(("tts", "voice_design"), kinds(f"outcome:{GID}:1"))
+
     def test_brief_player_view_and_delivery(self):
         import node_detail
 

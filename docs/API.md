@@ -613,6 +613,15 @@ Used by `cmd_turn` in telegram-bot to show a scene illustration alongside the st
 }
 ```
 
+#### Get Turn Video
+
+**GET** `/game/turn-video/{game_id}/{turn}/{part}`
+
+The rendered slideshow video of a turn (`part` is `scene` for the turn-start
+crew dialogue or `outcome` for the turn end). Served as `video/mp4`; 404
+until the video has been built. The telegram-bot downloads it from here and
+sends it to the players as a Telegram video.
+
 ---
 
 ### Mission & Team
@@ -903,6 +912,18 @@ them to start over.
 **POST** `/admin/generate-splash-images?game_id=abc123&lang=ru`
 
 Generates 3 splash images using the current game title.
+
+#### Generate Turn Video
+
+**POST** `/admin/generate-turn-video?game_id=abc123&turn=3&part=outcome`
+
+Rebuilds one turn video (`part` is `scene` or `outcome`) from the stored
+turn data and pushes it to the players again — the same pipeline the game
+runs on its own, for iterating on prompts and rendering.
+
+```json
+{"status": "accepted", "game_id": "abc123", "turn": 3, "part": "outcome"}
+```
 
 #### Win-Rate Telemetry
 

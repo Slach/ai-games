@@ -154,6 +154,10 @@ DEFAULT_USE_CASES: dict[str, dict[str, LLMParams]] = {
         LLMParams(temperature=0.7, max_tokens=1024),
         LLMParams(temperature=0.7, max_tokens=1024),
     ),
+    "turn_storyboard": _use_case(
+        LLMParams(temperature=0.8, max_tokens=4096),
+        LLMParams(temperature=0.8, max_tokens=4096),
+    ),
 }
 
 # Per-model overrides. Keys are model names (matching the LLM_MODEL env value).

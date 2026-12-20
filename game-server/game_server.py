@@ -64,6 +64,7 @@ from prompts import (
     build_scene_instruction_system,
     build_scene_instruction_user,
     build_turn_background_prompts,
+    build_turn_storyboard_prompts,
 )
 from openai.types.chat import (
     ChatCompletionSystemMessageParam,
@@ -250,6 +251,77 @@ CREW_DIALOGUE_SCENE_SCHEMA = {
                 },
             },
             "required": ["lines"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+# Shots of the outcome video. The framing enum repeats the vocabulary of
+# SCENE_INSTRUCTION_SCHEMA so one word means one framing across the pipeline.
+TURN_STORYBOARD_SCHEMA = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "turn_storyboard",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "shots": {
+                    "type": "array",
+                    "description": "Shots in playback order, 6-14 items",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "image": {
+                                "type": "string",
+                                "description": "Exact key of a picture from the available shots list",
+                            },
+                            "framing": {
+                                "type": "string",
+                                "enum": ["wide", "medium", "close_up"],
+                                "description": (
+                                    "Camera framing: wide = whole scene (outcome and scene "
+                                    "only); medium = character from the waist up; "
+                                    "close_up = character's face"
+                                ),
+                            },
+                            "caption": {
+                                "type": "string",
+                                "description": (
+                                    "Action or event of this shot in third person, up to 140 "
+                                    "characters; shown as a subtitle and never voiced. Empty "
+                                    "string when no caption is needed"
+                                ),
+                            },
+                            "lines": {
+                                "type": "array",
+                                "description": "Spoken lines of this shot in speaking order, 0-3 items",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "speaker": {
+                                            "type": "string",
+                                            "description": "Exact name of a character from the character list",
+                                        },
+                                        "text": {
+                                            "type": "string",
+                                            "description": (
+                                                "What is said: first person, 1-2 sentences, in "
+                                                "character, plain spoken text without stage directions"
+                                            ),
+                                        },
+                                    },
+                                    "required": ["speaker", "text"],
+                                    "additionalProperties": False,
+                                },
+                            },
+                        },
+                        "required": ["image", "framing", "caption", "lines"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["shots"],
             "additionalProperties": False,
         },
     },
@@ -1490,6 +1562,45 @@ class GameServer:
 
         logger.info(f"[CREW_DIALOG] Generated {len(dialogues)} dialogue lines for {len(lines_by_key)} speakers")
         return dialogues, lines_by_key
+
+    async def generate_turn_storyboard(
+        self,
+        outcome: dict[str, Any],
+        shots_catalog: list[dict[str, str]],
+        cast: list[dict[str, str]],
+        *,
+        game_id: str | None,
+        player_id: str | None,
+        turn: int | str | None,
+        kind: str | None,
+        errors: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Turn the outcome of a turn into shots for the outcome video.
+
+        Args:
+            outcome: The turn's combined outcome dict.
+            shots_catalog: Available shots as ``{"key", "subject", "desc"}``.
+            cast: Allowed speakers as ``{"name", "role", "personality"}``.
+            errors: Validation errors of the previous answer, replayed into the
+                prompt for the retry.
+
+        Returns:
+            ``{"shots": [{image, framing, caption, lines}]}`` exactly as the LLM
+            produced it. The caller validates keys and speaker names.
+        """
+        system, user = build_turn_storyboard_prompts(
+            self.language, outcome, shots_catalog, cast, errors=errors,
+        )
+        return await self._call_llm(
+            system_prompt=system,
+            user_prompt=user,
+            response_schema=TURN_STORYBOARD_SCHEMA,
+            use_case="turn_storyboard",
+            game_id=game_id,
+            player_id=player_id,
+            turn=turn,
+            kind=kind,
+        )
 
     @staticmethod
     def _crew_member_name(m: dict[str, Any]) -> str:

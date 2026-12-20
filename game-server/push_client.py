@@ -56,6 +56,13 @@ TELEGRAM_BOT_GM_TEXT_REVIEW_URL = os.getenv(
     "TELEGRAM_BOT_GM_TEXT_REVIEW_URL",
     "http://telegram-bot:9090/push/gm-text-review",
 )
+TELEGRAM_BOT_VIDEO_URL = os.getenv(
+    "TELEGRAM_BOT_VIDEO_URL",
+    "http://telegram-bot:9090/push/turn-video",
+)
+# Where the telegram-bot downloads a rendered turn video from (served by this
+# service; GAME_SERVER_URL is how the other services reach it).
+GAME_SERVER_URL = os.getenv("GAME_SERVER_URL", "http://game-server:8000")
 try:
     PUSH_MAX_RETRIES = int(os.getenv("PUSH_MAX_RETRIES", "7"))
 except (ValueError, TypeError):
@@ -525,6 +532,40 @@ async def push_turn_outcome(
 
     label = f"outcome turn={turn} game={game_id}"
     return await _post_with_retry(TELEGRAM_BOT_OUTCOME_URL, payload, label)
+
+
+def turn_video_url(game_id: str, turn: int, part: str) -> str:
+    """URL of a rendered turn video as this service serves it."""
+    return f"{GAME_SERVER_URL.rstrip('/')}/game/turn-video/{game_id}/{turn}/{part}"
+
+
+async def push_turn_video(
+    *,
+    game_id: str,
+    turn: int,
+    part: str,
+    recipients: list[int],
+    language: str,
+) -> bool:
+    """Push a rendered turn video to the telegram-bot for the given players.
+
+    Args:
+        game_id: Game identifier
+        turn: Turn number
+        part: "scene" (turn start) or "outcome" (turn end)
+        recipients: Player IDs (Telegram chat ids) to deliver the video to
+        language: Game language code for the caption
+    """
+    payload: dict = {
+        "game_id": game_id,
+        "turn": turn,
+        "part": part,
+        "video_url": turn_video_url(game_id, turn, part),
+        "recipients": recipients,
+        "language": language,
+    }
+    label = f"turn video part={part} turn={turn} game={game_id}"
+    return await _post_with_retry(TELEGRAM_BOT_VIDEO_URL, payload, label)
 
 
 async def push_game_over(

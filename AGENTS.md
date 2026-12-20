@@ -37,6 +37,10 @@
   as the `baku` compose service (see [baku](#baku)). Nothing calls it from
   the game code yet.
 
+- **[Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)** - speech for the turn
+  videos, as the `tts` compose service (see [tts](#tts)). Called by
+  game-server over HTTP (`tts_client.py`).
+
 ## Deployment
 
 - Always use PYTHONDONTWRITEBYTECODE=1 for running python code
@@ -170,6 +174,10 @@ rebuilds them from the current source, and starts fresh containers.
 docker compose --progress=plain stop telegram-bot game-scheduler game-server --timeout=1 && docker compose --progress=plain up -d --force-recreate telegram-bot game-scheduler game-server
 ```
 
+These three services run from a bind mount, so the recreate above picks up
+new code. `tts` copies its code into the image — after changing it, rebuild:
+`docker compose up -d --build --force-recreate tts`.
+
 ### Full wipe — destroy all game data, ComfyUI outputs, and rebuild from scratch
 
 ```bash
@@ -230,14 +238,21 @@ event, pick the source that actually contains what you need:
    - ComfyUI:
      `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_comfyui_request.log`
      `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_comfyui_response.log`
+   - TTS (written by game-server for every `tts` service call):
+     `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_tts_request.log`
+     `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_tts_response.log`
 
    The `kind` reflects the purpose: `avatar`, `npc_avatar`, `bridge`,
    `scene`, `outcome`, `player_action`, `loading`, `splash`,
-   `character_scene`, `player_briefing`, etc.
+   `character_scene`, `player_briefing`, etc. The turn videos add
+   `turn_storyboard` (LLM), `voice_design`, `voice_scene` and
+   `voice_outcome` (TTS).
 
    ComfyUI request files contain the full prompt text AND workflow JSON.
    ComfyUI response files contain the generated image URL and prompt ID.
    LLM files contain the full system/user prompts and raw API responses.
+   TTS request files contain the spoken lines with their voices (or the
+   voice description for `voice_design`); the audio itself is not logged.
 
    ```bash
    # Find all ComfyUI requests for game c39q8a
@@ -295,6 +310,13 @@ The `baku` bridge (`baku/app`, same layout; fake CLIs, so no GPU or image):
 
 ```bash
 cd baku/app && ../../.venv/bin/python -m unittest discover -s tests -t .
+```
+
+The `tts` service (`tts/`, same layout; its `tests/__init__.py` stubs torch
+and qwen_tts, which exist only in the Docker image):
+
+```bash
+cd tts && ../.venv/bin/python -m unittest discover -s tests -t .
 ```
 
 ## game-analyzer
@@ -363,3 +385,45 @@ call `bpy.ops.rigidbody.world_remove()` after `session.open`. A session keeps
 its scene between calls, so start a new shot with `session.reset`.
 `baku/files/cross-pipeline/cross.py` runs the whole loop against the bridge. Paths outside `/files`, `ba update` and the flags
 that move the runtime or the install prefix are refused.
+
+## tts
+
+Qwen3-TTS speech service for the turn videos (`tts/Dockerfile.spark`,
+http://127.0.0.1:8095, its own Python environment). It is deliberately not a
+ComfyUI custom node: `qwen-tts` pins `transformers==4.57.3`, and that pin must
+not leak into the ComfyUI image that renders the pictures.
+
+Two models stay loaded: `Qwen3-TTS-12Hz-1.7B-VoiceDesign` creates a voice from
+a description, `Qwen3-TTS-12Hz-1.7B-Base` clones it for every line. Both are
+pulled into the shared HuggingFace cache on the first start (about 9 GB).
+
+- `GET /health` — 200 once both models are loaded.
+- `POST /tts/design` `{text, language, instruct, save_as}` — creates the
+  reference clip of a voice, stored as `/voices/<save_as>.wav` + `.txt`
+  (`./tts/voices/` on the host). `save_as` is the voice id `<game>/<entity>`.
+- `POST /tts/clone` `{language, items: [{id, text, voice}]}` — speaks the
+  lines with their voices; answers `{items: [{id, duration, wav_base64}]}`.
+
+## Turn videos
+
+Two slideshow videos per turn, built by game-server from the pictures the
+turn already has (`video_builder.py`, ffmpeg in the game-server image):
+
+- **scene** — at turn start: the setting as captions, then the crew dialogue
+  (`game_turns.crew_dialogues`), every line voiced and shown on the speaker's
+  picture.
+- **outcome** — at turn end: one captioned shot per action, then the LLM
+  storyboard of spoken reactions (`turn_storyboard`), then deaths and the
+  finale.
+
+Lines are voiced, actions are only subtitled. A character's voice is designed
+once from its profile (`voice_ref` on the profile tables) and cloned for
+every later line. Videos are rendered to `game-server/media/{game_id}/` next
+to their subtitles and line wavs, served by
+`GET /game/turn-video/{game_id}/{turn}/{part}`, and pushed to the players by
+telegram-bot (`/push/turn-video`).
+
+Building a video never blocks the game: it runs as a background task, videos
+of one game are built one at a time, and any failure only logs an error.
+`POST /admin/generate-turn-video?game_id=…&turn=N&part=scene|outcome` rebuilds
+one from the stored turn data.

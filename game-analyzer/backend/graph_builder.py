@@ -869,14 +869,16 @@ def _build_graph_uncached(game_id: str) -> dict | None:
         if stage == "turn":
             if kind in ("global_circumstances", "turn_background_prompt", "turn_background", "scene"):
                 return f"scene:{gid}:{turn}" if f"scene:{gid}:{turn}" in nodes else None
-            if kind in ("player_briefing", "character_scene"):
+            # voice_design: the TTS reference clip of a participant, made the
+            # first time the character speaks in a turn video
+            if kind in ("player_briefing", "character_scene", "voice_design"):
                 if participant and participant[0] == "player":
                     return f"brief:{gid}:{turn}:p{participant[1]}" if f"brief:{gid}:{turn}:p{participant[1]}" in nodes else None
                 if participant and participant[0] == "npc":
                     node_id = f"brief:{gid}:{turn}:n:{participant[1]['role_key']}"
                     return node_id if node_id in nodes else None
                 return None
-            if kind == "crew_dialogue":
+            if kind in ("crew_dialogue", "voice_scene"):
                 return f"dialogue:{gid}:{turn}" if f"dialogue:{gid}:{turn}" in nodes else None
             return None
         if stage == "player_action":
@@ -898,7 +900,9 @@ def _build_graph_uncached(game_id: str) -> dict | None:
                 return f"brief:{gid}:{turn}:p{pid}" if f"brief:{gid}:{turn}:p{pid}" in nodes else None
             return None
         if stage == "outcome":
-            if kind in ("combined_outcome", "outcome_image_prompt", "outcome"):
+            # turn_storyboard / voice_outcome: the storyboard of the outcome
+            # video and the lines spoken for it
+            if kind in ("combined_outcome", "outcome_image_prompt", "outcome", "turn_storyboard", "voice_outcome"):
                 outcome_id = f"outcome:{gid}:{turn}"
                 if outcome_id in nodes:
                     return outcome_id

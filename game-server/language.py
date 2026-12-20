@@ -274,6 +274,16 @@ GAME_STRINGS = {
                 "finale_image_prompt": "A starship breaking apart in space, dramatic explosion, debris floating in zero gravity, tragic and epic, cinematic lighting, Star Trek aesthetic, 4K quality, emotional composition.",
             },
         },
+        "turn_video": {
+            "scene_title": "Ход {turn} — {location}",
+            "outcome_title": "Ход {turn} — итоги",
+            "turn_title": "Ход {turn}",
+            "death_caption": "Гибель: {name} — {cause}",
+            "shot_outcome": "результат хода: место событий со всеми участниками",
+            "shot_scene": "общая сцена: экипаж по своим отсекам",
+            "shot_portrait": "портрет: {name}",
+            "shot_action": "{name} в момент действия",
+        },
         "npc_loyalty": {
             "steadfast": "предан",
             "uneasy": "нервничает",
@@ -405,6 +415,16 @@ GAME_STRINGS = {
                 "finale_narrative": "The ship perished in fire and the silence of space. But even in defeat, the crew showed courage worthy of legends. Their story will be told.",
                 "finale_image_prompt": "A starship breaking apart in space, dramatic explosion, debris floating in zero gravity, tragic and epic, cinematic lighting, Star Trek aesthetic, 4K quality, emotional composition.",
             },
+        },
+        "turn_video": {
+            "scene_title": "Turn {turn} — {location}",
+            "outcome_title": "Turn {turn} — outcome",
+            "turn_title": "Turn {turn}",
+            "death_caption": "Killed in action: {name} — {cause}",
+            "shot_outcome": "the result of the turn: the scene of the events with everyone present",
+            "shot_scene": "the whole stage: the crew in their compartments",
+            "shot_portrait": "portrait of {name}",
+            "shot_action": "{name} in the middle of their action",
         },
         "npc_loyalty": {
             "steadfast": "steadfast",

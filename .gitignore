@@ -13,6 +13,11 @@ comfyui/web_custom_versions/
 baku/files/*
 !baku/files/.gitkeep
 baku/cache/
+# game-server: rendered turn videos and their intermediates
+game-server/media/
+# tts: designed character voices are a volume
+tts/voices/*
+!tts/voices/.gitkeep
 .aider*
 .claude/
 .qwen/
