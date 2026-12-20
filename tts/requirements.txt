@@ -2,7 +2,7 @@
 # installed with --no-deps: its own list drags in gradio (demo UI only) and
 # re-resolves torch/torchaudio, which must stay on the nightly cu130 build
 # installed in the Dockerfile.
-transformers==4.57.3
+transformers==5.10.1
 accelerate==1.12.0
 einops
 librosa
