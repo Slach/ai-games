@@ -42,11 +42,11 @@ docker-compose logs -f game-server
 docker-compose logs -f telegram-bot
 ```
 
-The `tts` service (Qwen3-TTS for the turn videos) downloads its two models
-into the shared HuggingFace cache on the first start — about 9 GB, so its
+The `tts` service (Qwen3-TTS for the turn videos) downloads its three models
+into the shared HuggingFace cache on the first start — about 13 GB, so its
 health check waits up to 30 minutes. The game does not depend on it: turns
-run without videos until `tts` is healthy. Designed character voices are
-kept in `./tts/voices/`, rendered videos in `./game-server/media/`.
+run without videos until `tts` is healthy. The narrator's voice is kept in
+`./tts/voices/`, rendered videos in `./game-server/media/`.
 
 ## 5. Service Modes
 
@@ -223,7 +223,7 @@ docker-compose restart telegram-bot
 - **game-server**: FastAPI REST API with OpenAI-based Game Master agent, handles story generation, player profiles, actions, and messages
 - **game-scheduler**: Scheduler service that triggers daily episode generation (runs at configured time or manually)
 - **comfyui**: GPU-accelerated content generation backend with HuggingFace models
-- **tts**: Qwen3-TTS speech service (own Python environment) — designs a voice per character and speaks the dialogue lines of the turn videos
+- **tts**: Qwen3-TTS speech service (own Python environment) — speaks the characters with preset voices whose emotion follows the doom clock, and reads the turn's setting and the finale with a narrator's voice
 
 ## 10. Environment Variables
 

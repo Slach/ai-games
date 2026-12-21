@@ -280,8 +280,8 @@ cd game-server && ../.venv/bin/python -m unittest discover -s tests
 - [x] SQLite persistence with migration system
 - [x] Docker Compose deployment
 - [x] Admin commands (/start_game, /continue_game, /kick)
-- [x] Voice generation for characters (Qwen3-TTS `tts` service: designed voice per character, cloned for every line)
-- [x] Turn videos (the turn's pictures as a slideshow with camera moves; dialogue voiced, actions captioned)
+- [x] Voice generation for characters (Qwen3-TTS `tts` service: a preset speaker per character, as afraid as the doom clock says) and a narrator for the setting and the finale
+- [x] Turn videos (the turn's pictures as a slideshow with camera moves; dialogue and narration voiced, actions captioned)
 
 ### Planned ⏳
 

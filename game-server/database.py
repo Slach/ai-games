@@ -313,8 +313,9 @@ MIGRATIONS: list[tuple[int, str]] = [
         # Turn videos. character_image_url: the per-player portrait used to
         # live only in the in-memory briefing dict, but the video builder
         # reads it from the DB long after the briefing was pushed. voice_ref:
-        # id of a character's Qwen3-TTS reference clip (designed once, cloned
-        # for every line afterwards) on both profile tables.
+        # the preset speaker a character talks with in the videos (assigned
+        # by tts_client when the character first speaks, kept for the whole
+        # game) on both profile tables.
         """
         ALTER TABLE player_briefings ADD COLUMN character_image_url TEXT DEFAULT NULL;
         ALTER TABLE player_profiles ADD COLUMN voice_ref TEXT DEFAULT NULL;
@@ -2404,7 +2405,7 @@ def update_briefing_character_image_url(briefing_id: int, character_image_url: s
 
 
 def update_player_voice_ref(player_id: int, voice_ref: str) -> bool:
-    """Store the TTS voice id designed for a player's character."""
+    """Store the preset speaker a player's character speaks with."""
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute(
@@ -2418,7 +2419,7 @@ def update_player_voice_ref(player_id: int, voice_ref: str) -> bool:
 
 
 def update_npc_voice_ref(npc_key: str, voice_ref: str) -> bool:
-    """Store the TTS voice id designed for an NPC."""
+    """Store the preset speaker an NPC speaks with."""
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute(

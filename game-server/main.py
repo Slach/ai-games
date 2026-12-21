@@ -143,7 +143,7 @@ from image_generator import (
 import pose_library
 import scene_comic
 import video_builder
-from tts_client import TTSClient, voice_id_for
+from tts_client import DANGER_LEVELS, TTSClient, danger_level_for, narrator_voice_for, pick_speaker
 from language import (
     LANGUAGE_EN,
     LANGUAGE_RU,
@@ -4392,9 +4392,10 @@ async def _analyze_turn_outcome(
                     logger.error(f"[GAME_OVER] Finale generation/delivery failed: {go_err}", exc_info=True)
 
             # ── Outcome video: built in the background, pushed when ready ──
+            # Spoken at the doom clock after this turn's tick.
             _schedule_turn_video(
                 game_id=game_id, turn=turn, part="outcome", language=language,
-                recipients=outcome_recipients,
+                recipients=outcome_recipients, threat_level=new_threat,
                 include_finale=game_ended and bool(finale_image_url),
             )
 
@@ -4405,14 +4406,18 @@ async def _analyze_turn_outcome(
 # ============== Turn videos ==============
 
 # Two slideshow videos per turn, built from the pictures the turn already
-# has: "scene" when the turn starts (the crew dialogue, voiced) and "outcome"
-# when it ends (actions captioned, reactions voiced). Lines are spoken by the
-# tts service, actions are only subtitled.
+# has: "scene" when the turn starts (the setting and the crew dialogue) and
+# "outcome" when it ends (actions captioned, reactions voiced, the finale).
+# The tts service speaks the lines with the characters' own voices and the
+# setting and the finale with a narrator's; actions are only subtitled.
 
 # Videos of one game are built one at a time in the order they were
 # requested, so the outcome of turn N-1 reaches the chat before the scene of
 # turn N.
 _video_chain: dict[str, asyncio.Task] = {}
+# Narrator voices designed in this process, by language. The tts service keeps
+# the clip, so a restart costs one idempotent design call per language.
+_narrator_voices: set[str] = set()
 # A game id is also a directory name under media/ — word characters only
 _VIDEO_PATH_PART_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -4499,7 +4504,8 @@ def _turn_record(game_id: str, turn: int) -> dict[str, Any]:
 
 
 def _build_scene_shots(game_id: str, turn: int) -> list[dict]:
-    """Shots of the scene video: the setting, then every spoken crew line.
+    """Shots of the scene video: the setting read by the narrator, then every
+    spoken crew line.
 
     A speaker is shown on their portrait, else on their action picture, else
     on the shared scene; a speaker outside the cast keeps their line as a
@@ -4520,7 +4526,7 @@ def _build_scene_shots(game_id: str, turn: int) -> list[dict]:
     shots: list[dict] = []
     narrative = global_circ.get("narrative", "") or ""
     if narrative:
-        shots.append(video_builder.make_shot(scene_url, "wide", video_builder.caption_cues(narrative)))
+        shots.append(video_builder.make_shot(scene_url, "wide", video_builder.narration_cues(narrative)))
 
     seen: set[str] = set()
     for line in crew_lines:
@@ -4551,7 +4557,8 @@ async def _build_outcome_shots(
     """Shots of the outcome video.
 
     Every action is one captioned shot; the LLM then breaks the outcome into
-    shots of spoken reactions; deaths and the finale close the video.
+    shots of spoken reactions; deaths and the finale, read by the narrator,
+    close the video.
     """
     turn_data = _turn_record(game_id, turn)
     outcome = turn_data["combined_outcome"]
@@ -4648,40 +4655,53 @@ async def _build_outcome_shots(
     if include_finale:
         state = get_game_state(game_id)
         if state.get("finale_image_url") and state.get("finale_narrative"):
-            shots.append(video_builder.make_shot(state["finale_image_url"], "wide", video_builder.caption_cues(state["finale_narrative"])))
+            shots.append(video_builder.make_shot(
+                state["finale_image_url"], "wide", video_builder.narration_cues(state["finale_narrative"]),
+            ))
     return shots
 
 
 async def _ensure_voices(shots: list[dict], *, game_id: str, turn: int, language: str) -> bool:
-    """Give every speaker a voice, designing the ones no character has yet.
+    """Give every spoken cue its voice: characters their preset speaker, the
+    narration the narrator's.
 
-    Returns False when a voice could not be created (already logged).
+    A character speaks with the speaker stored on its profile; one without a
+    speaker yet gets a preset voice nobody in the game speaks with and keeps
+    it (stored on the profile). How afraid the characters sound is left to
+    the lines call: it follows the doom clock. Returns False only when the
+    narrator's voice could not be created (already logged).
     """
     speakers: dict[str, dict[str, Any]] = {}
+    narrates = False
     for shot in shots:
         for cue in shot["cues"]:
-            if cue["kind"] == "line" and cue.get("entity"):
+            if cue["kind"] == "narration":
+                narrates = True
+            elif cue["kind"] == "line" and cue.get("entity"):
                 speakers[cue["entity"]["entity_id"]] = cue["entity"]
 
-    tts = TTSClient()
+    taken = {member["voice_ref"] for member in _video_cast(game_id) if member.get("voice_ref")}
     for member in speakers.values():
-        if not member["voice_ref"]:
-            voice = voice_id_for(game_id, member["entity_id"])
-            designed = await tts.design_voice(
-                voice_id=voice, gender=member["gender"], language=language,
-                game_id=game_id, entity_id=member["log_id"], turn=turn,
-            )
-            if not designed:
-                return False
-            if member["player_id"]:
-                update_player_voice_ref(member["player_id"], voice)
-            else:
-                update_npc_voice_ref(member["npc_key"], voice)
-            member["voice_ref"] = voice
+        if member["voice_ref"]:
+            continue
+        member["voice_ref"] = pick_speaker(member["gender"], taken, game_id)
+        taken.add(member["voice_ref"])
+        if member["player_id"]:
+            update_player_voice_ref(member["player_id"], member["voice_ref"])
+        else:
+            update_npc_voice_ref(member["npc_key"], member["voice_ref"])
+
+    narrator = narrator_voice_for(language)
+    if narrates and narrator not in _narrator_voices:
+        if not await TTSClient().design_narrator(language=language, game_id=game_id, turn=turn):
+            return False
+        _narrator_voices.add(narrator)
 
     for shot in shots:
         for cue in shot["cues"]:
-            if cue["kind"] == "line" and cue.get("entity"):
+            if cue["kind"] == "narration":
+                cue["voice"] = narrator
+            elif cue["kind"] == "line" and cue.get("entity"):
                 cue["voice"] = cue["entity"]["voice_ref"]
     return True
 
@@ -4703,12 +4723,14 @@ async def _generate_turn_video(
     part: str,
     language: str,
     recipients: list[int],
+    threat_level: int,
     include_finale: bool = False,
 ) -> None:
     """Build one turn video and push it to the recipients.
 
-    Runs as a background task: every failure is logged and the game goes on
-    without the video.
+    ``threat_level`` is the doom clock the video is spoken at: how afraid the
+    characters sound. Runs as a background task: every failure is logged and
+    the game goes on without the video.
     """
     if not recipients:
         return
@@ -4723,7 +4745,7 @@ async def _generate_turn_video(
             )
 
         if not any(
-            cue["kind"] == "line" and cue.get("entity")
+            cue["kind"] == "narration" or (cue["kind"] == "line" and cue.get("entity"))
             for shot in shots for cue in shot["cues"]
         ):
             logger.info(f"[TURN_VIDEO] No spoken lines for game={game_id} turn={turn} part={part}, skipped")
@@ -4732,8 +4754,9 @@ async def _generate_turn_video(
             return
 
         items = video_builder.collect_lines(shots)
-        audio = await TTSClient().synthesize(
+        audio = await TTSClient().lines(
             items, language=language, game_id=game_id, turn=turn, kind=f"voice_{part}",
+            emotion=DANGER_LEVELS[danger_level_for(threat_level)][1],
         )
         if audio is None:
             return
@@ -4768,6 +4791,7 @@ def _schedule_turn_video(
     part: str,
     language: str,
     recipients: list[int],
+    threat_level: int,
     include_finale: bool = False,
 ) -> None:
     """Start a turn video behind the ones already building for the same game."""
@@ -4780,7 +4804,7 @@ def _schedule_turn_video(
             await asyncio.gather(previous, return_exceptions=True)
         await _generate_turn_video(
             game_id=game_id, turn=turn, part=part, language=language,
-            recipients=recipients, include_finale=include_finale,
+            recipients=recipients, threat_level=threat_level, include_finale=include_finale,
         )
 
     task = asyncio.create_task(_run())
@@ -4806,7 +4830,11 @@ async def get_turn_video(game_id: str, turn: int, part: Literal["scene", "outcom
 
 @app.post("/admin/generate-turn-video")
 async def admin_generate_turn_video(game_id: str, turn: int, part: Literal["scene", "outcome"]):
-    """Rebuild one turn video from the stored turn data and push it again."""
+    """Rebuild one turn video from the stored turn data and push it again.
+
+    Only the game's current doom clock is known, so that is the danger the
+    characters speak at, whatever turn is rebuilt.
+    """
     if not get_game_turn(turn, game_id=game_id):
         raise HTTPException(status_code=404, detail=f"Turn {turn} not found for game {game_id}")
     # The finale belongs to the outcome of the last turn: the state's turn
@@ -4815,7 +4843,8 @@ async def admin_generate_turn_video(game_id: str, turn: int, part: Literal["scen
     include_finale = part == "outcome" and state["status"] != "active" and state["turn"] == turn + 1
     _schedule_turn_video(
         game_id=game_id, turn=turn, part=part, language=get_game_language(game_id),
-        recipients=get_players_in_game(game_id), include_finale=include_finale,
+        recipients=get_players_in_game(game_id), threat_level=state["threat_level"],
+        include_finale=include_finale,
     )
     return {"status": "accepted", "game_id": game_id, "turn": turn, "part": part}
 
@@ -6737,10 +6766,11 @@ async def _original_start_game(request: StartGameRequest):
                     language=language,
                 )
             )
-            # Scene video (the crew dialogue, voiced): queued behind the briefings
+            # Scene video (the crew dialogue, voiced at the turn's doom clock):
+            # queued behind the briefings
             _schedule_turn_video(
                 game_id=game_id, turn=turn_num, part="scene", language=language,
-                recipients=[p["player_id"] for p in player_briefings],
+                recipients=[p["player_id"] for p in player_briefings], threat_level=turn_threat,
             )
     except Exception as push_err:
         logger.warning(f"[PUSH] Failed to initiate push: {push_err}")
@@ -7908,10 +7938,11 @@ async def _original_continue_game(
                     deadline=deadline,
                 )
             )
-            # Scene video (the crew dialogue, voiced): queued behind the briefings
+            # Scene video (the crew dialogue, voiced at the turn's doom clock):
+            # queued behind the briefings
             _schedule_turn_video(
                 game_id=game_id, turn=turn_num, part="scene", language=language,
-                recipients=[p["player_id"] for p in player_briefings],
+                recipients=[p["player_id"] for p in player_briefings], threat_level=turn_threat,
             )
     except Exception as push_err:
         logger.warning(f"[PUSH] Failed to initiate push: {push_err}")

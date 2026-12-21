@@ -10,10 +10,11 @@ A shot is a picture with a camera framing and a list of cues::
     {"image": url, "framing": "wide" | "medium" | "close_up", "cues": [...],
      "portrait": bool}
 
-``line`` cues are spoken (when they carry a ``voice``) and always subtitled;
-``caption`` cues are only subttled — actions are never voiced. A portrait
-picture (a character's face in the upper third) is framed tighter than other
-pictures.
+``line`` cues are spoken (when they carry a ``voice``) and always subtitled
+at the bottom; ``narration`` cues are read by the narrator and shown like
+``caption`` cues, which are only subttled — actions are never voiced. A
+portrait picture (a character's face in the upper third) is framed tighter
+than other pictures.
 """
 
 import asyncio
@@ -54,8 +55,13 @@ SUBTITLE_TAIL = 0.15   # a line's subtitle lingers this long after its audio
 CAPTION_SECONDS = 2.2
 CAPTION_CHARS_PER_SECOND = 18
 CAPTION_MAX_CHARS = 70  # two subtitle lines
+# A narration is spoken in sentence groups of this size, so every subtitle
+# page has its own clip and the two stay in sync (about seven seconds).
+NARRATION_MAX_CHARS = 120
 
 FFMPEG_TIMEOUT = 600
+
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+")
 
 # Subtitle speaker colors (RGB hex); one per speaker, by a hash of the name
 SPEAKER_COLORS = ("FF8A65", "7FD8FF", "B6F36A", "FFD166", "E0B0FF", "7FFFD4", "FF9EC4", "F5F5F5")
@@ -93,13 +99,21 @@ def caption_cues(text: str) -> list[dict]:
     return [{"kind": "caption", "text": page} for page in _split_pages(text, CAPTION_MAX_CHARS)]
 
 
+def narration_cues(text: str) -> list[dict]:
+    """Cues for a text the narrator reads: sentence groups, voiced later."""
+    return [
+        {"kind": "narration", "text": page}
+        for page in _group(_split_for_speech(text, NARRATION_MAX_CHARS), NARRATION_MAX_CHARS)
+    ]
+
+
 def make_shot(image_url: str, framing: str, cues: list[dict], *, portrait: bool = False) -> dict:
     """A shot; ``portrait`` pictures are framed for a face in the upper third."""
     return {"image": image_url, "framing": framing, "cues": cues, "portrait": portrait}
 
 
 def collect_lines(shots: list[dict]) -> list[dict]:
-    """Number the voiced line cues and return them as items for TTS.
+    """Number the voiced cues (lines and narration) and return them for TTS.
 
     Sets ``key`` on each voiced cue — the id its synthesized audio comes back
     under. Lines without a voice (speaker not in the cast) stay unvoiced.
@@ -107,9 +121,9 @@ def collect_lines(shots: list[dict]) -> list[dict]:
     items = []
     for shot in shots:
         for cue in shot["cues"]:
-            if cue["kind"] == "line" and cue.get("voice"):
+            if cue["kind"] in ("line", "narration") and cue.get("voice"):
                 cue["key"] = f"L{len(items):03d}"
-                items.append({"id": cue["key"], "text": cue["text"], "voice": cue["voice"]})
+                items.append({"id": cue["key"], "kind": cue["kind"], "text": cue["text"], "voice": cue["voice"]})
     return items
 
 
@@ -147,16 +161,44 @@ def _split_pages(text: str, max_chars: int) -> list[str]:
     text = " ".join(text.split())
     if not text:
         return []
+    pieces: list[str] = []
+    for sentence in _SENTENCE_END_RE.split(text):
+        pieces.extend([sentence] if len(sentence) <= max_chars else _split_words(sentence, max_chars))
+    return _group(pieces, max_chars)
+
+
+def _split_for_speech(text: str, max_chars: int) -> list[str]:
+    """Split text where a reader pauses: at sentence ends and, for a sentence
+    too long for one subtitle, at the last clause end (comma, dash, colon,
+    semicolon) that fits — never in the middle of a clause. A sentence with no
+    such mark inside ``max_chars`` stays whole.
+    """
+    text = " ".join(text.split())
+    pieces: list[str] = []
+    for sentence in _SENTENCE_END_RE.split(text):
+        while len(sentence) > max_chars:
+            cut = max(sentence.rfind(mark, 0, max_chars) for mark in ",—:;")
+            if cut == -1:
+                break
+            end = cut + 1 + (sentence[cut + 1:cut + 2] == " ")
+            pieces.append(sentence[:end].rstrip())
+            sentence = sentence[end:]
+        if sentence:
+            pieces.append(sentence)
+    return pieces
+
+
+def _group(pieces: list[str], max_chars: int) -> list[str]:
+    """Join pieces into pages of at most ``max_chars``, cut at the latest piece end."""
     pages: list[str] = []
     current = ""
-    for sentence in re.split(r"(?<=[.!?…])\s+", text):
-        for piece in ([sentence] if len(sentence) <= max_chars else _split_words(sentence, max_chars)):
-            candidate = f"{current} {piece}".strip()
-            if current and len(candidate) > max_chars:
-                pages.append(current)
-                current = piece
-            else:
-                current = candidate
+    for piece in pieces:
+        candidate = f"{current} {piece}".strip()
+        if current and len(candidate) > max_chars:
+            pages.append(current)
+            current = piece
+        else:
+            current = candidate
     if current:
         pages.append(current)
     return pages
@@ -247,6 +289,7 @@ def build_ass(planned: list[dict]) -> str:
                 speaker = f"{{\\c{_speaker_color(cue['speaker'])}\\b1}}{cue['speaker']}:{{\\c&HFFFFFF&\\b0}}"
                 events.append(f"Dialogue: 0,{start},{end},Line,,0,0,0,,{{\\fad(120,120)}}{speaker} {text}")
             else:
+                # narration reads like the captions it sits next to
                 events.append(f"Dialogue: 0,{start},{end},Caption,,0,0,0,,{{\\fad(120,120)}}{text}")
     return ASS_HEADER.format(width=VIDEO_WIDTH, height=VIDEO_HEIGHT) + "\n".join(events) + "\n"
 

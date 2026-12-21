@@ -872,6 +872,9 @@ def _build_graph_uncached(game_id: str) -> dict | None:
             # voice_design: the TTS reference clip of a participant, made the
             # first time the character speaks in a turn video
             if kind in ("player_briefing", "character_scene", "voice_design"):
+                # the narrator's clip reads the setting of the turn
+                if kind == "voice_design" and event["player_id"] == "narrator":
+                    return f"scene:{gid}:{turn}" if f"scene:{gid}:{turn}" in nodes else None
                 if participant and participant[0] == "player":
                     return f"brief:{gid}:{turn}:p{participant[1]}" if f"brief:{gid}:{turn}:p{participant[1]}" in nodes else None
                 if participant and participant[0] == "npc":

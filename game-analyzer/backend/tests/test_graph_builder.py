@@ -419,6 +419,7 @@ class TestGraphBuilder(unittest.TestCase):
             ("turn_storyboard", "outcome", "llm", "", 1),
             ("voice_scene", "turn", "tts", "", 1),
             ("voice_design", "turn", "tts", "111", 1),
+            ("voice_design", "turn", "tts", "narrator", 1),
         ]
         conn = sqlite3.connect(config.GAME_SERVER_DB)
         for kind, stage, backend, player_id, turn in events:
@@ -442,12 +443,21 @@ class TestGraphBuilder(unittest.TestCase):
 
         # the outcome video's storyboard and lines sit on the outcome node, the
         # scene video's lines on the dialogue node, a designed voice on the
-        # speaker's briefing node
+        # speaker's briefing node, the narrator's on the scene it reads
         self.assertIn(("tts", "voice_outcome"), kinds(f"outcome:{GID}:1"))
         self.assertIn(("llm", "turn_storyboard"), kinds(f"outcome:{GID}:1"))
         self.assertIn(("tts", "voice_scene"), kinds(f"dialogue:{GID}:1"))
         self.assertIn(("tts", "voice_design"), kinds(f"brief:{GID}:1:p111"))
         self.assertNotIn(("tts", "voice_design"), kinds(f"outcome:{GID}:1"))
+
+        # two clips were designed: the player's and the narrator's. The
+        # narrator reads the setting, so its clip sits on the scene node and
+        # the player's alone on the player's briefing node.
+        def designs(node_id):
+            return [s for s in node_detail.get_node_detail(GID, node_id)["chain"] if s["kind"] == "voice_design"]
+
+        self.assertEqual(len(designs(f"scene:{GID}:1")), 1)
+        self.assertEqual(len(designs(f"brief:{GID}:1:p111")), 1)
 
     def test_brief_player_view_and_delivery(self):
         import node_detail

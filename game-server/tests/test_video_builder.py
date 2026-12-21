@@ -17,7 +17,7 @@ SCENE = "http://comfyui:8188/view?filename=scene_comic_g1_t3.png&type=input"
 def _shots() -> list[dict]:
     shots = [
         vb.make_shot(SCENE, "wide", vb.caption_cues("Кристаллы задрожали в унисон, когда он вдавил их в образец роя.")),
-        vb.make_shot("http://x/p1.png", "close_up", [vb.line_cue("Марк", "Три секунды назад меня не существует.", "g1/p1")], portrait=True),
+        vb.make_shot("http://x/p1.png", "close_up", [vb.line_cue("Марк", "Три секунды назад меня не существует.", "ryan")], portrait=True),
         vb.make_shot("http://x/p2.png", "medium", [vb.line_cue("Slach", "Это не сбой приборов.", "g1/p2")]),
     ]
     items = vb.collect_lines(shots)
@@ -47,11 +47,58 @@ class TextHelpersTests(unittest.TestCase):
         shots, items = _shots()
         shots[2]["cues"].append(vb.line_cue("Голос", "Без голоса."))
         self.assertEqual(items, [
-            {"id": "L000", "text": "Три секунды назад меня не существует.", "voice": "g1/p1"},
-            {"id": "L001", "text": "Это не сбой приборов.", "voice": "g1/p2"},
+            {"id": "L000", "kind": "line", "text": "Три секунды назад меня не существует.", "voice": "ryan"},
+            {"id": "L001", "kind": "line", "text": "Это не сбой приборов.", "voice": "g1/p2"},
         ])
         self.assertEqual(shots[1]["cues"][0]["key"], "L000")
         self.assertNotIn("key", shots[2]["cues"][1])
+
+    def test_narration_is_split_into_sentence_groups_within_one_subtitle(self):
+        text = (
+            "Первое предложение. Второе, более длинное предложение тут. Третье. Четвёртое предложение. "
+            "Пятое. Шестое, короткое. Седьмое предложение, тоже короткое."
+        )
+        cues = vb.narration_cues(text)
+        # sentences are grouped while they fit one subtitle page
+        self.assertEqual([cue["text"] for cue in cues], [
+            "Первое предложение. Второе, более длинное предложение тут. Третье. Четвёртое предложение. Пятое. Шестое, короткое.",
+            "Седьмое предложение, тоже короткое.",
+        ])
+        self.assertTrue(all(cue["kind"] == "narration" for cue in cues))
+        self.assertEqual(" ".join(cue["text"] for cue in cues), " ".join(text.split()))
+        self.assertTrue(all(len(cue["text"]) <= vb.NARRATION_MAX_CHARS for cue in cues))
+        self.assertEqual(vb.narration_cues("  "), [])
+
+    def test_a_long_sentence_is_cut_where_a_reader_pauses_never_mid_clause(self):
+        sentence = (
+            "Корабль ползёт по пепельному каналу между башнями, и каждый поворот обшивки гудит, "
+            "потому что кормовой отсек прожжён насквозь."
+        )
+        self.assertGreater(len(sentence), vb.NARRATION_MAX_CHARS)
+        # at the last clause end that fits, not at the last word that fits
+        self.assertEqual([cue["text"] for cue in vb.narration_cues(sentence)], [
+            "Корабль ползёт по пепельному каналу между башнями, и каждый поворот обшивки гудит,",
+            "потому что кормовой отсек прожжён насквозь.",
+        ])
+        # a sentence without a pause mark inside the limit stays whole
+        unbroken = " ".join(f"слово{n}" for n in range(40)) + "."
+        self.assertGreater(len(unbroken), vb.NARRATION_MAX_CHARS)
+        self.assertEqual([cue["text"] for cue in vb.narration_cues("Тишина. " + unbroken + " Конец.")], [
+            "Тишина.", unbroken, "Конец.",
+        ])
+
+    def test_narration_is_voiced_like_a_line_and_shown_like_a_caption(self):
+        shot = vb.make_shot(SCENE, "wide", [{**cue, "voice": "narrator/ru"} for cue in vb.narration_cues("Тишина. Корабль дрейфует.")])
+        items = vb.collect_lines([shot])
+        self.assertEqual([item["id"] for item in items], ["L000"])
+        self.assertEqual(items[0]["voice"], "narrator/ru")
+        planned = vb.plan_timeline([shot], {"L000": (b"", 3.0)})
+        cue = planned[0]["cues"][0]
+        # the page stays as long as its own clip, plus the gap after a spoken cue
+        self.assertAlmostEqual(cue["duration"], 3.0 + vb.LINE_GAP)
+        ass = vb.build_ass(planned)
+        self.assertIn(f"Dialogue: 0,{vb._ass_time(cue['start'])},{vb._ass_time(cue['end'])},Caption,,0,0,0,,{{\\fad(120,120)}}Тишина. Корабль дрейфует.", ass)
+        self.assertNotIn(",Line,,", ass)
 
 
 class PlanTimelineTests(unittest.TestCase):
