@@ -1,0 +1,12 @@
+{
+  "language": "en",
+  "notes": "The English side of the game: intelligibility and emotion at every danger level.",
+  "sentences": [
+    {"id": "d0", "text": "I hear you loud and clear. Holding course and checking every compartment.", "danger_level": 0},
+    {"id": "d1a", "text": "Hull integrity at forty percent. Seal the breached section before we lose pressure.", "danger_level": 1},
+    {"id": "d1b", "text": "Readings are drifting. A little more and the reserve is gone.", "danger_level": 1},
+    {"id": "d2", "text": "The hull is cracking at the seams! Everyone to the airlocks, we have minutes!", "danger_level": 2},
+    {"id": "d3", "text": "Don't breathe. Do you hear it? It is already behind the bulkhead.", "danger_level": 3},
+    {"id": "d4", "text": "Run! Forget the cargo, the bridge is tearing loose, save yourselves!", "danger_level": 4}
+  ]
+}

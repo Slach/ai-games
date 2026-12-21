@@ -1,0 +1,11 @@
+{
+  "language": "ru",
+  "notes": "Game-like lines, one per danger level of the doom clock. danger_level picks the emotion the game asks for (tts_client.DANGER_LEVELS); stress is shown to the rater only.",
+  "sentences": [
+    {"id": "d0", "text": "Слышу тебя ясно. Держим курс и проверяем каждый отсек.", "stress": "Слы́шу тебя я́сно. Держи́м курс и прове́ряем ка́ждый отсе́к.", "danger_level": 0},
+    {"id": "d1", "text": "Показатели плывут. Ещё немного, и резерва не хватит.", "stress": "Показа́тели плыву́т. Ещё немно́го, и резе́рва не хва́тит.", "danger_level": 1},
+    {"id": "d2", "text": "Корпус трещит по швам! Все к шлюзам, у нас минуты!", "stress": "Ко́рпус тре́щит по шва́м! Все к шлю́зам, у нас мину́ты!", "danger_level": 2},
+    {"id": "d3", "text": "Не дышите. Слышите? Оно уже за переборкой.", "stress": "Не дыши́те. Слы́шите? Оно́ уже́ за перебо́ркой.", "danger_level": 3},
+    {"id": "d4", "text": "Беги! Брось всё, рубку срывает — спасайся, кто может!", "stress": "Беги́! Бро́сь всё, ру́бку срыва́ет — спаса́йся, кто мо́жет!", "danger_level": 4}
+  ]
+}
