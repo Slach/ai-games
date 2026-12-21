@@ -408,6 +408,12 @@ a designed voice: a voice designed at several emotions is a different person
 each time (measured median pitch jumps by up to an octave), a preset speaker
 stays recognisable.
 
+Known limit: Qwen3-TTS sometimes misplaces the lexical stress of a Russian
+word, and the text cannot correct it. A stress mark on the vowel (U+0301) or
+a capital letter in its place breaks the line instead (measured by ASR: word
+intelligibility falls from 99% to 37–60%). Lines go to the service as they
+are written.
+
 - `GET /health` — 200 once the models are loaded.
 - `POST /tts/design` `{text, language, instruct, save_as}` — creates the
   reference clip of a voice, stored as `/voices/<save_as>.wav` + `.txt`

@@ -33,8 +33,9 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.log
-# review screenshots and generated images
+# review screenshots, generated images and videos
 logs/**/*.png
+*.mp4
 .zcode/
 
 # game-analyzer
