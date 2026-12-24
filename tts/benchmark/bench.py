@@ -28,6 +28,11 @@ Engines:
 The emotion of a sentence is the one the game asks for at its danger level
 (``tts_client.DANGER_LEVELS``); a sentence without a danger level is spoken calm.
 
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tts/benchmark/bench.py serve /tmp/tts_bench --port 8099
+
+serves the run directories with their ``rate.html``; the page saves every rating to
+``<run>/ratings.json`` on the server and can also download the file for ``tally``.
+
 What is measured: WER of the GigaAM transcript against the text (an ASR does not hear a
 mis-stressed word as a wrong word, so this only catches broken and garbled speech; the
 floor is the ASR's own error), characters of text per second of audio, the real time
@@ -41,6 +46,7 @@ import base64
 import difflib
 import html
 import json
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 import pathlib
 import random
@@ -63,7 +69,7 @@ AUDIOCPP_MODELS = pathlib.Path(os.getenv("AUDIOCPP_MODELS", pathlib.Path.home() 
 ASR_PACKAGE = "GigaAM-ASR-GGUF/gigaam-multilingual-v2-rnnt-q8_0.gguf"
 # the CLI options that stand next to --text; everything else is a request option
 DIRECT_OPTIONS = {"instruct", "language", "seed"}
-STRESS_MARK = "\u0301"
+STRESS_MARK = "́"
 VOWELS = "аеёиоуыэюя"
 SCORES = (1, 2, 3, 4, 5)
 RATED = ("stress", "natural", "emotion")
@@ -127,8 +133,14 @@ def speak_acpp(settings, sentences, language, out_dir):
         emotion = f", {emotion_of(sentence)}" if "danger_level" in sentence else ""
         text = sentence["text"]
         request = {"id": sentence["id"]}
+        if "voice_ref" in options:
+            # a copy in the work directory: its path is read inside the container
+            shutil.copy(options["voice_ref"], out_dir / "voice-ref.wav")
+            request["voice_ref"] = "/work/voice-ref.wav"
+            if "reference_text" in options:
+                request["reference_text"] = options["reference_text"]
         for key, value in options.items():
-            if key in ("design_at", "backend", "threads", "task"):
+            if key in ("design_at", "backend", "threads", "task", "voice_ref", "reference_text"):
                 continue
             if key == "design" and options.get("design_at", "prefix") == "prefix":
                 text = f"({value}{emotion}){text}"
@@ -200,10 +212,11 @@ def speak(settings, sentences, language, out_dir):
 
 def transcribe(clips, language, work_dir):
     """{clip id: transcript} from the ASR of audio.cpp, one batch over every clip"""
+    # copies, not links: the batch directory is read inside the container
     names = {clip_id: f"c{index:03d}" for index, clip_id in enumerate(clips)}
     (work_dir / "in").mkdir(parents=True)
     for clip_id, name in names.items():
-        os.symlink(clips[clip_id].resolve(), work_dir / "in" / f"{name}.wav")
+        shutil.copy(clips[clip_id], work_dir / "in" / f"{name}.wav")
     output = run_audio_cpp(
         work_dir, "asr", "asr",
         [
@@ -354,10 +367,11 @@ thead th{{position:sticky;top:0;background:#1b1b1b}}
 <h1>TTS benchmark: {html.escape(corpus)}</h1>
 <p>Движки скрыты под буквами, порядок у каждой фразы свой. Оценивайте на слух: ударения (все ли слова
 ударены верно — эталон синим под фразой), естественность и, где есть, убедительность эмоции от 1 до 5.
-Оценки хранятся в браузере; кнопка внизу выгружает файл для <code>bench.py tally</code>.</p>
+Оценки хранятся в браузере и сохраняются на сервер при каждом изменении (<code>ratings.json</code>
+в папке прогона); кнопка внизу выгружает тот же файл.</p>
 <table><thead><tr><th class="text">Фраза</th>{header}</tr></thead>
 <body>{''.join(rows)}</body></table>
-<p><button id="save">Скачать оценки</button> <span id="progress"></span></p>
+<p><span id="stored"></span> <button id="save">Скачать оценки</button> <span id="progress"></span></p>
 <script>
 const key = clip => 'tts-bench:' + location.pathname + ':' + clip;
 const emotional = {'true' if emotional else 'false'};
@@ -367,6 +381,7 @@ for (const cell of document.querySelectorAll('td.clip')) {{
   ratings[clip] = JSON.parse(localStorage.getItem(key(clip)) || '{{}}');
   const save = () => {{
     localStorage.setItem(key(clip), JSON.stringify(ratings[clip]));
+    store();
     const needsStress = cell.querySelector('[data-stress]') !== null;
     const complete = (!needsStress || ratings[clip].stress !== undefined) && ratings[clip].natural
       && (!emotional || ratings[clip].emotion);
@@ -388,6 +403,15 @@ for (const cell of document.querySelectorAll('td.clip')) {{
   }}
   save();
 }}
+let storing;
+const store = () => {{
+  clearTimeout(storing);
+  storing = setTimeout(async () => {{
+    document.getElementById('stored').textContent = 'сохраняю…';
+    const response = await fetch('ratings', {{method: 'POST', body: JSON.stringify(ratings)}});
+    document.getElementById('stored').textContent = response.ok ? 'сохранено на сервере' : 'не сохранилось: ' + response.status;
+  }}, 300);
+}};
 document.getElementById('save').onclick = () => {{
   const blob = new Blob([JSON.stringify(ratings, null, 1)], {{type: 'application/json'}});
   const link = document.createElement('a');
@@ -430,11 +454,34 @@ def command_run(args):
     print(f"report: {out / 'report.md'}\nblind page: {out / 'rate.html'}")
 
 
+def command_serve(args):
+    root = pathlib.Path(args.root).resolve()
+
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *handler_args, **kwargs):
+            super().__init__(*handler_args, directory=str(root), **kwargs)
+
+        def do_POST(self):
+            # rate.html of a run posts its ratings to <run>/ratings
+            run = (root / self.path.lstrip("/").removesuffix("/ratings")).resolve()
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if run.is_dir() and run.is_relative_to(root) and (run / "rate.html").is_file():
+                json.loads(body)
+                (run / "ratings.json").write_bytes(body)
+                self.send_response(204)
+            else:
+                self.send_response(404)
+            self.end_headers()
+
+    print(f"serving {root} on http://127.0.0.1:{args.port}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
+
+
 def command_tally(args):
     out = pathlib.Path(args.run)
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     letters = json.loads((out / "blinding.json").read_text(encoding="utf-8"))
-    ratings = json.loads(pathlib.Path(args.ratings).read_text(encoding="utf-8"))
+    ratings = json.loads((out / args.ratings).read_text(encoding="utf-8"))
     scores = {}
     for clip, rating in ratings.items():
         sentence_id, letter = clip.split("/")
@@ -462,10 +509,14 @@ def main():
     run.add_argument("--engine", action="append", required=True, help="an engine spec, see above; repeat for every engine")
     run.add_argument("--out", required=True, help="the run directory")
     run.set_defaults(handler=command_run)
-    tally = commands.add_parser("tally", help="score the ratings downloaded from rate.html")
+    tally = commands.add_parser("tally", help="score the ratings saved by rate.html")
     tally.add_argument("run", help="the run directory")
-    tally.add_argument("ratings", help="ratings.json downloaded from rate.html")
+    tally.add_argument("ratings", nargs="?", default="ratings.json", help="saved by rate.html in the run directory")
     tally.set_defaults(handler=command_tally)
+    serve = commands.add_parser("serve", help="serve run directories; rate.html saves its ratings back")
+    serve.add_argument("root", help="the directory holding the run directories")
+    serve.add_argument("--port", type=int, default=8099)
+    serve.set_defaults(handler=command_serve)
     args = parser.parse_args()
     args.handler(args)
 

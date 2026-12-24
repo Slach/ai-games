@@ -34,11 +34,11 @@
 
 - **[Baku](https://github.com/anomalyco/baku) + [Physika](https://github.com/voyager-so/physika)**
   - headless Blender 5.3 for agents with rigid-body and destruction bakes,
-  as the `baku` compose service (see [baku](#baku)). Nothing calls it from
+  as the `baku` compose service (see [docs/BAKU.md](docs/BAKU.md)). Nothing calls it from
   the game code yet.
 
 - **[Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)** - speech for the turn
-  videos, as the `tts` compose service (see [tts](#tts)). Called by
+  videos, as the `tts` compose service (see [docs/TTS.md](docs/TTS.md)). Called by
   game-server over HTTP (`tts_client.py`).
 
 ## Deployment
@@ -192,82 +192,14 @@ After running this, you must generate a new turn via Telegram:
 `/gm_start <game_id>` (first turn) then `/gm_continue <game_id>`
 for subsequent turns, since all sessions/game state is deleted.
 
-### Reading service logs (three tiers — use the right one)
+### Reading service logs
 
-Logs live in **three places** with different granularity. When debugging an
-event, pick the source that actually contains what you need:
-
-1. **`docker compose logs`** — container stdout, **only since the last
-   container restart**. Fine for live/recent activity, but useless for
-   anything older than the last `up --force-recreate` (game creation, NPC
-   creation, events from previous days).
-
-   ```bash
-   docker compose logs -t > /tmp/compose.logs             # all services, dump to file
-   docker compose logs -t telegram-bot | grep cmd_team    # one service, filtered
-   ```
-
-2. **Daily `YYYY-MM-DD.log` files in `logs/`** — each service mirrors its
-   full log to a date-stamped file in the shared `logs/` directory (mounted
-   as a Docker volume). These **survive restarts and span days**:
-
-   - `logs/game-server-YYYY-MM-DD.log`
-   - `logs/game-scheduler-YYYY-MM-DD.log`
-   - `logs/telegram-bot-YYYY-MM-DD.log`
-   - ComfyUI: `comfyui/user/comfyui.log` (current) plus `comfyui.prev.log`,
-     `comfyui.prev2.log` (rotated)
-
-   The main log contains only **compact one-liners** for LLM and ComfyUI
-   calls — no request bodies, no prompt text, no workflow JSON.
-
-   ```bash
-   # Search one service's full history for a specific day
-   grep -nE "cmd_team|NPC_AVATAR|1553177251" logs/game-server-2026-07-06.log
-   # All services, today's files, errors only
-   grep -Hn "ERROR" logs/*"$(date +%F)".log
-   ```
-
-3. **Detailed request/response files in `logs/`** — every LLM and ComfyUI
-   call writes its full payload to a dedicated file. These are named by
-   context (game, player, turn, kind) so you can trace exactly which call
-   produced what:
-
-   - LLM:
-     `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_llm_request.log`
-     `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_llm_response.log`
-   - ComfyUI:
-     `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_comfyui_request.log`
-     `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_comfyui_response.log`
-   - TTS (written by game-server for every `tts` service call):
-     `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_tts_request.log`
-     `logs/game_{game_id}_player{player_id}_turn{tN}_{kind}_tts_response.log`
-
-   The `kind` reflects the purpose: `avatar`, `npc_avatar`, `bridge`,
-   `scene`, `outcome`, `player_action`, `loading`, `splash`,
-   `character_scene`, `player_briefing`, etc. The turn videos add
-   `turn_storyboard` (LLM), `voice_design`, `voice_scene` and
-   `voice_outcome` (TTS).
-
-   ComfyUI request files contain the full prompt text AND workflow JSON.
-   ComfyUI response files contain the generated image URL and prompt ID.
-   LLM files contain the full system/user prompts and raw API responses.
-   TTS request files contain the spoken lines with their speaker and emotion
-   (or, for `voice_design`, the narrator's voice description); the audio
-   itself is not logged.
-
-   ```bash
-   # Find all ComfyUI requests for game c39q8a
-   ls logs/game_c39q8a_*_comfyui_request.log
-   # See what prompt produced a specific NPC avatar
-   head -20 logs/game_c39q8a_player*none_turn*t0_npc_avatar_comfyui_request.log
-   # Count how many LLM calls happened for turn 3
-   ls logs/game_*_player*_turn*t3_*_llm_request.log | wc -l
-   ```
-
-Rule of thumb: first locate the event's compact entry in the daily `.log`
-file (fast grep for game/player/turn), then open the matching detailed
-request/response file for the full payload. `docker compose logs` is only
-useful for live tailing.
+Three tiers, described in [docs/LOGGING.md](docs/LOGGING.md): `docker compose
+logs` (only since the last restart), the daily `logs/<service>-YYYY-MM-DD.log`
+files (survive restarts), and the detailed
+`logs/game_<game>_player<player>_turn<N>_<kind>_{llm,comfyui,tts}_{request,response}.log`
+files with the full payloads. Find the event's one-liner in the daily file
+first, then open its detailed file.
 
 ### Run tests
 
@@ -320,135 +252,28 @@ and qwen_tts, which exist only in the Docker image):
 cd tts && ../.venv/bin/python -m unittest discover -s tests -t .
 ```
 
-## game-analyzer
+The TTS benchmark (`tts/benchmark`, stdlib only):
 
-Web UI (FastAPI + Svelte/SvelteFlow, http://127.0.0.1:8002) that renders a
-game's full generation pipeline as an expandable node graph. Read-only over
-`game-server/game_server.db`, `telegram-bot/player_states.db` and
-`comfyui/files/` (mounted ro in docker-compose).
+```bash
+cd tts/benchmark && ../../.venv/bin/python -m unittest discover -s tests -t .
+```
 
-Its data source is the `generation_events` table (migration 25) — a structured
-mirror of the detailed file logs, written from `logging_utils.write_llm_log` /
-`write_comfyui_log` right next to the file itself, plus an FTS5 index
-(`generation_events_fts`). File logs remain unchanged and authoritative.
+## Services with their own docs
 
-Legacy files (everything generated before the table existed) are imported
-once via `POST /admin/import-log-events` on game-server (the analyzer's
-"Import legacy logs" button calls it through `/api/import-logs`). The
-importer is idempotent — it skips files whose stem already has an event row.
+Rules for them that are easy to break:
 
-## baku
+- **tts** — never put a stress mark (U+0301) or a capital letter into a line to
+  fix a Russian stress: it breaks the line. Lines go to the service as written.
+- **Turn videos** — building one never blocks the game and never fails a turn:
+  a background task, one video per game at a time, a failure only logs.
+- **baku** — GPL-3.0-or-later, so it stays a separate image: no other service
+  imports it and nothing of it goes into the game images.
+- **game-analyzer** — read-only over the databases and `comfyui/files/`.
 
-Headless Blender 5.3 for agents ([Baku](https://github.com/anomalyco/baku):
-Psychoscript, snapshots, render) with [Physika](https://github.com/voyager-so/physika)
-rigid-body and destruction bakes. It is its own compose service (`baku`,
-http://127.0.0.1:8093) built from `baku/Dockerfile.spark`; no other service
-imports it, and nothing in the game code calls it yet. Both projects are
-GPL-3.0-or-later, which is one more reason it stays a separate image.
+The details live in the docs:
 
-Neither ships linux/arm64 builds, so the image builds every native piece from
-pinned sources:
-
-- `libbaku` — Blender without Python, by baku's own `tools/build-blender.sh`
-  over Blender's official `lib/linux_arm64` precompiled libraries;
-- `/opt/blender` — stock Blender with Python, for the Physika add-on, from the
-  same source archive and libraries (the shim patch reverted: it only builds
-  without Python);
-- `ba`, `ba-daemon` — the Rust workspace;
-- `/opt/physika` — the Physika wheel, with `baku/patches/physika-linux-arm64.patch`
-  adding the `linux-arm64` target.
-
-The first build takes about half an hour on the GB10 (`docker compose build
-baku`, 12 jobs); later ones reuse the layer cache. The container runs as the
-host user (`UID`/`GID`), because `ba` insists on owning its shader cache. Pins (`BAKU_COMMIT`, `PHYSIKA_COMMIT`,
-`BLENDER_LIBS_COMMIT`) are `ARG`s at the top of the Dockerfile.
-
-The bridge (`baku/app/main.py`) runs the real CLIs in `/files`, which is
-`./baku/files/` on the host. Every answer is
-`{exit_code, stdout, stderr, duration_ms}`; `stdout` is parsed JSON when the
-CLI printed one.
-
-- `POST /ba` `{session, args, stdin?, timeout_ms?}` — `ba --session <session>
-  <args>`. A script for `ba script -` travels in `stdin`.
-- `POST /physika` `{args}` — `physika <args>` (`bake`, `preview`, `doctor`,
-  `inspect`; add `--json`).
-- `POST /blender` `{script, blend?, args?}` — runs the Python script in the
-  Blender that carries the Physika add-on; `blend` is the `.blend` to open and
-  `args` are the script's own. This is where Physika effects are declared
-  (`v.fracture`, `v.debris`).
-
-Baku edits and renders; Physika bakes what Baku saved. A destruction shot is
-`/ba` building the scene and saving `shot.blend`, `/blender` declaring the
-fracture, `/physika` baking `shot.baked.blend`, then `/ba` opening the baked
-file and rendering it. Physika writes the motion to F-curves and leaves the
-rigid body world behind, which Baku's GPU renders refuse as an unbaked cache:
-call `bpy.ops.rigidbody.world_remove()` after `session.open`. A session keeps
-its scene between calls, so start a new shot with `session.reset`.
-`baku/files/cross-pipeline/cross.py` runs the whole loop against the bridge. Paths outside `/files`, `ba update` and the flags
-that move the runtime or the install prefix are refused.
-
-## tts
-
-Qwen3-TTS speech service for the turn videos (`tts/Dockerfile.spark`,
-http://127.0.0.1:8095, its own Python environment). It is deliberately not a
-ComfyUI custom node: `qwen-tts` pins `transformers==4.57.3`, and that pin must
-not leak into the ComfyUI image that renders the pictures.
-
-Three models stay loaded, pulled into the shared HuggingFace cache on the
-first start (about 13 GB):
-
-- `Qwen3-TTS-12Hz-1.7B-CustomVoice` speaks the characters with its nine preset
-  speakers; the `instruct` of a line is its emotion.
-- `Qwen3-TTS-12Hz-1.7B-VoiceDesign` creates a voice from a description. Only
-  the narrator's voice is made this way — one per language.
-- `Qwen3-TTS-12Hz-1.7B-Base` clones a designed voice for every later line.
-
-The characters are preset speakers because emotion lives in the model, not in
-a designed voice: a voice designed at several emotions is a different person
-each time (measured median pitch jumps by up to an octave), a preset speaker
-stays recognisable.
-
-Known limit: Qwen3-TTS sometimes misplaces the lexical stress of a Russian
-word, and the text cannot correct it. A stress mark on the vowel (U+0301) or
-a capital letter in its place breaks the line instead (measured by ASR: word
-intelligibility falls from 99% to 37–60%). Lines go to the service as they
-are written.
-
-- `GET /health` — 200 once the models are loaded.
-- `POST /tts/design` `{text, language, instruct, save_as}` — creates the
-  reference clip of a voice, stored as `/voices/<save_as>.wav` + `.txt`
-  (`./tts/voices/` on the host).
-- `POST /tts/lines` `{language, items: [{id, text, voice | speaker, instruct?}]}`
-  — speaks the lines in one call; answers
-  `{sample_rate, items: [{id, duration, wav_base64}]}`. An item names either a
-  stored `voice` (cloned) or a preset `speaker` with an optional `instruct`.
-  Every line comes leveled into a window of speech level (`LINE_LEVEL_DB`):
-  an emotion can make a line a whisper, and next to its neighbours a whisper
-  is lost. Inside the window the model's dynamics are kept.
-
-## Turn videos
-
-Two slideshow videos per turn, built by game-server from the pictures the
-turn already has (`video_builder.py`, ffmpeg in the game-server image):
-
-- **scene** — at turn start: the setting read by the narrator, then the crew
-  dialogue (`game_turns.crew_dialogues`), every line voiced and shown on the
-  speaker's picture.
-- **outcome** — at turn end: one captioned shot per action, then the LLM
-  storyboard of spoken reactions (`turn_storyboard`), then deaths and the
-  finale, read by the narrator.
-
-Lines and narration are voiced, actions are only subtitled. A character speaks
-with one preset speaker for the whole game (`voice_ref` on the profile tables,
-picked by `tts_client.pick_speaker`). How afraid it sounds follows the doom
-clock: the emotion of a video's lines is the danger level of its
-`threat_level` (`tts_client.DANGER_LEVELS`) — the scene at the clock of the
-turn's start, the outcome at the clock after the turn's tick. Videos are
-rendered to `game-server/media/{game_id}/` next to their subtitles and line
-wavs, served by `GET /game/turn-video/{game_id}/{turn}/{part}`, and pushed to
-the players by telegram-bot (`/push/turn-video`).
-
-Building a video never blocks the game: it runs as a background task, videos
-of one game are built one at a time, and any failure only logs an error.
-`POST /admin/generate-turn-video?game_id=…&turn=N&part=scene|outcome` rebuilds
-one from the stored turn data, spoken at the game's current doom clock.
+- [docs/TTS.md](docs/TTS.md) — the `tts` service (models, endpoints), the TTS
+  benchmark (`tts/benchmark/bench.py`) and the turn videos.
+- [docs/LOGGING.md](docs/LOGGING.md) — the three tiers of service logs.
+- [docs/BAKU.md](docs/BAKU.md) — the `baku` service, its image and bridge.
+- [docs/GAME_ANALYZER.md](docs/GAME_ANALYZER.md) — the pipeline graph UI.

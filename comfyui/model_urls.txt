@@ -171,3 +171,16 @@ https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/vae/ming_image_vae_bf16
 # nvfp4 8.99; anthropomorphized the limbless crystal avatar, slowest of four
 # at 37s). Re-enable only if needed:
 # https://huggingface.co/Abiray/Ideogram-4.6-dev-GGUF/resolve/main/Ideogram-4.6-dev-Q4_K_M.gguf -> unet/Ideogram-4.6-dev-Q4_K_M.gguf
+
+# ============== ACE-Music-V1-Flash (text-to-music, Comfy-Org int8_convrot repack) ==============
+# Single checkpoint (UNET + CLIP + VAE), loaded via CheckpointLoaderSimple.
+# Needs ComfyUI >= 0.49.0 (AceMusicFlashGenerateABC, TextEncodeAceMusicFlash,
+# EmptyAceMusicFlashLatentAudio). Caption + optional lyrics (empty =
+# instrumental), up to 600 s of 48 kHz stereo; official template: 15 steps /
+# ab3 / simple / CFG 1 (ConditioningZeroOut for the negative). Candidate for
+# background music in the turn videos — not called from the game code yet.
+# Measured on GB10: ~1.3 music tokens/s (25 tok/s on datacenter GPUs), i.e.
+# ~5.5 min for 20 s and ~12.5 min for 31 s of audio — the AR music-token
+# stage dominates, sampling and VAE decode take seconds.
+# License: ACE-Music-V1-Flash Community License.
+https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/resolve/main/checkpoints/ace_music_v1_flash_int8_convrot.safetensors -> checkpoints/ace_music_v1_flash_int8_convrot.safetensors

@@ -36,7 +36,7 @@ graph TD
 | telegram-bot | N/A | Telegram bot interface |
 | comfyui | 8188 | Image/Video generation backend |
 | game-scheduler | N/A | Turn generation scheduler (run manually for debugging) |
-| baku | 8093 | Headless Blender 5.3 for agents + Physika physics bakes (standalone; not called by the game yet — see "baku" in AGENTS.md) |
+| baku | 8093 | Headless Blender 5.3 for agents + Physika physics bakes (standalone; not called by the game yet — see "baku" in docs/BAKU.md) |
 
 ### Game Master API (`game-server/`)
 
