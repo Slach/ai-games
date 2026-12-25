@@ -160,6 +160,48 @@ DEFAULT_USE_CASES: dict[str, dict[str, LLMParams]] = {
     ),
 }
 
+# 2026-12-19 probe (prod path, json_schema, 64 calls): valid JSON and
+# finish_reason=stop on every call at temperature 0.6/0.7/0.8/1.0, so the
+# default temperatures stay. Reasoning is always on — chat_template_kwargs
+# enable_thinking=False does not turn it off (reasoning_content present
+# either way), 65-262 tokens with reasoning-effort=low baked into the
+# llama.cpp preset (xhigh default would burn the whole budget). The short
+# use cases get +512 over the defaults for that reasoning.
+# Bake-off vs bartowski/Altworld_Hemmingway-1, judge LiquidAI/LFM2.5-24B-A2B:
+# combined_outcome schema 100 vs 98.3, npc_choice 87.9 vs 87.8, blind
+# pairwise prose 2:2 with 2 order flips; narratives shorter (107 vs 164
+# words), outcome faster (30.6s vs 36.5s), npc_choice slower (9.0s vs 4.9s).
+_MUSE_GLIMMER_1_5: dict[str, dict[str, LLMParams]] = {
+    "npc_name": _use_case(
+        LLMParams(temperature=0.95, max_tokens=1024),
+        LLMParams(temperature=0.95, max_tokens=1024),
+    ),
+    "crew_dialogue": _use_case(
+        LLMParams(temperature=0.8, max_tokens=1024),
+        LLMParams(temperature=0.8, max_tokens=1024),
+    ),
+    "death_notice": _use_case(
+        LLMParams(temperature=0.8, max_tokens=1024),
+        LLMParams(temperature=0.8, max_tokens=1024),
+    ),
+    "npc_choice": _use_case(
+        LLMParams(temperature=0.8, max_tokens=2048),
+        LLMParams(temperature=0.8, max_tokens=1024),
+    ),
+    "scene_instruction": _use_case(
+        LLMParams(temperature=0.7, max_tokens=1536),
+        LLMParams(temperature=0.7, max_tokens=1536),
+    ),
+    "player_message_text": _use_case(
+        LLMParams(temperature=0.7, max_tokens=1536),
+        LLMParams(temperature=0.7, max_tokens=1536),
+    ),
+    "role_flavour": _use_case(
+        LLMParams(temperature=0.8, max_tokens=3072),
+        LLMParams(temperature=0.8, max_tokens=2048),
+    ),
+}
+
 # Per-model overrides. Keys are model names (matching the LLM_MODEL env value).
 # Each value is a use-case table; use cases not listed fall back to
 # DEFAULT_USE_CASES. Add a model key here only with the use cases it diverges on.
@@ -241,47 +283,10 @@ MODEL_USE_CASES: dict[str, dict[str, dict[str, LLMParams]]] = {
             LLMParams(temperature=0.8, max_tokens=2048),
         ),
     },
-    # 2026-12-19 probe (prod path, json_schema, 64 calls): valid JSON and
-    # finish_reason=stop on every call at temperature 0.6/0.7/0.8/1.0, so the
-    # default temperatures stay. Reasoning is always on — chat_template_kwargs
-    # enable_thinking=False does not turn it off (reasoning_content present
-    # either way), 65-262 tokens with reasoning-effort=low baked into the
-    # llama.cpp preset (xhigh default would burn the whole budget). The short
-    # use cases get +512 over the defaults for that reasoning.
-    # Bake-off vs bartowski/Altworld_Hemmingway-1, judge LiquidAI/LFM2.5-24B-A2B:
-    # combined_outcome schema 100 vs 98.3, npc_choice 87.9 vs 87.8, blind
-    # pairwise prose 2:2 with 2 order flips; narratives shorter (107 vs 164
-    # words), outcome faster (30.6s vs 36.5s), npc_choice slower (9.0s vs 4.9s).
-    "unsloth/Muse-Glimmer-1.5-30B": {
-        "npc_name": _use_case(
-            LLMParams(temperature=0.95, max_tokens=1024),
-            LLMParams(temperature=0.95, max_tokens=1024),
-        ),
-        "crew_dialogue": _use_case(
-            LLMParams(temperature=0.8, max_tokens=1024),
-            LLMParams(temperature=0.8, max_tokens=1024),
-        ),
-        "death_notice": _use_case(
-            LLMParams(temperature=0.8, max_tokens=1024),
-            LLMParams(temperature=0.8, max_tokens=1024),
-        ),
-        "npc_choice": _use_case(
-            LLMParams(temperature=0.8, max_tokens=2048),
-            LLMParams(temperature=0.8, max_tokens=1024),
-        ),
-        "scene_instruction": _use_case(
-            LLMParams(temperature=0.7, max_tokens=1536),
-            LLMParams(temperature=0.7, max_tokens=1536),
-        ),
-        "player_message_text": _use_case(
-            LLMParams(temperature=0.7, max_tokens=1536),
-            LLMParams(temperature=0.7, max_tokens=1536),
-        ),
-        "role_flavour": _use_case(
-            LLMParams(temperature=0.8, max_tokens=3072),
-            LLMParams(temperature=0.8, max_tokens=2048),
-        ),
-    },
+    "unsloth/Muse-Glimmer-1.5-30B": _MUSE_GLIMMER_1_5,
+    # The same weights in other quants (unsloth NVFP4, oracomputing Ora 2.5/3.1 bpw).
+    "oracomputing/Muse-Glimmer-1.5-30B-Ora-3.1bpw": _MUSE_GLIMMER_1_5,
+    "oracomputing/Muse-Glimmer-1.5-30B-Ora-2.5bpw": _MUSE_GLIMMER_1_5,
 }
 
 # Vendor-recommended sampling settings keyed by the model's thinking mode

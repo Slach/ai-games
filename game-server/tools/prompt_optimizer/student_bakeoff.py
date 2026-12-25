@@ -60,6 +60,10 @@ def main() -> None:
                         help="Судьи через запятую; каждый судья оценивает сохранённые "
                              "предсказания отдельным проходом (default: JUDGE_MODEL/LLM_MODEL)")
     parser.add_argument("--use-cases", default="combined_outcome,npc_choice")
+    parser.add_argument("--reuse-predictions", action="store_true",
+                        help="Переиспользовать предсказания из compiled/student_bakeoff_predictions.json, "
+                             "не перегенерируя модели, у которых все строки на месте (студенты могут "
+                             "требовать разных образов llama.cpp — тогда фаза 1 идёт в два запуска)")
     args = parser.parse_args()
 
     models = [m.strip() for m in args.models.split(",") if m.strip()]
@@ -81,7 +85,21 @@ def main() -> None:
     # не теряет генерации первой.
     predictions_path = os.path.join(TOOL_DIR, "compiled", "student_bakeoff_predictions.json")
     predictions = {}
+    cache = {}
+    if args.reuse_predictions and os.path.exists(predictions_path):
+        with open(predictions_path, encoding="utf-8") as f:
+            cache = json.load(f).get("predictions", {})
     for model in models:
+        cached = cache.get(model)
+        complete = cached is not None and all(
+            len(cached.get(uc, [])) == len(devsets[uc])
+            and all(row["outputs"] for row in cached[uc])
+            for uc in use_cases
+        )
+        if complete:
+            predictions[model] = cached
+            logger.info("%s: переиспользованы предсказания из %s", model, predictions_path)
+            continue
         # Preflight на первом юзкейсе: fail fast если модель не отвечает.
         preflight_lm(make_lm(model=model, **STUDENT_PARAMS[use_cases[0]]))
         predictions[model] = {}
